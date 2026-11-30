@@ -15,7 +15,7 @@ margin approach draws a curve (violations -> cells asleep): the higher curve sle
 violations. All cells are evaluated; at --eps_ref the results are also split by the traffic level of
 the cell (decile of its mean y), to show where the saving comes from.
 
-Saved in --out_dir (default results/costs):
+Saved in --out_dir (default results/costs/sleep_costs; scripts reusing parse_all() pass their own default):
     sleep_costs.csv            one row per (horizon, theta, approach, eps)
     sleep_costs_by_level.csv   the same at eps_ref, per cell-traffic decile (0 = quietest)
     sleep_frontier_h<min>.png  violations vs cells asleep, one panel per theta
@@ -51,10 +51,10 @@ def level(name):
     return f"{name} + level margin"
 
 
-def parse_all():
-    """Own options + every option of schedule_conformal.py."""
+def parse_all(out_dir="results/costs/sleep_costs"):
+    """Own options + every option of schedule_conformal.py. out_dir = default of --out_dir (each caller has its own)."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default="results/costs")
+    ap.add_argument("--out_dir", default=out_dir)
     ap.add_argument("--horizons", type=int, nargs="*", default=[1], help="1-based (1 = 10 min)")
     ap.add_argument("--theta_q", type=float, nargs="*", default=[0.25, 0.5, 0.75],
                     help="sleep thresholds as quantiles of y on the calibration split")

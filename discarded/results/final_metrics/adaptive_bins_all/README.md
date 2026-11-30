@@ -16,16 +16,16 @@ for W in "9 18" "9 19" "8 21"; do
       --day_start $1 --day_end $2 \
       --n_bins_list 40 --top_splits 2 4 8 \
       --bootstrap_iters 200 \
-      --out_dir discarded/final_metrics/adaptive_bins_all/w$1-$2 \
+      --out_dir discarded/results/final_metrics/adaptive_bins_all/w$1-$2 \
       --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*" \
       > discarded/results/logs/adaptive_bins_w$1-$2_<date>.txt 2>&1 &
 done
 ```
 
-The console logs are in `discarded/results/logs/adaptive_bins_w<window>_2026-11-27.txt`. Per window, `discarded/final_metrics/adaptive_bins_all/w<window>/` has `adaptive_bins_metrics.csv` (all variants, global / per cell tier / per dynamic state) and the frontier and gain figures. The tables below are built from the CSVs with:
+The console logs are in `discarded/results/logs/adaptive_bins_w<window>_2026-11-27.txt`. Per window, `discarded/results/final_metrics/adaptive_bins_all/w<window>/` (this folder) has `adaptive_bins_metrics.csv` (all variants, global / per cell tier / per dynamic state) and the frontier and gain figures. The tables below are built from the CSVs with:
 
 ```bash
-python discarded/src/make_bins_table.py "discarded/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
+python discarded/src/make_bins_table.py "discarded/results/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
 ```
 
 The script prints Table 1 and Table 2 (use `--variant "40 bins"` or another variant to compare it instead); they are pasted below. Do not use `--out` on this file: it would overwrite this README.

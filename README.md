@@ -10,7 +10,7 @@ Goal: forecast mobile-network activity per cell and build a **calibrated upper b
 
 Short summary of where the project stands, open problems and next steps: [`Current_Status.md`](Current_Status.md).
 Detailed interpretation of the results: [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
-Final configuration and its motivation: [`final_metrics/schedule_fm_horizon_windows/README.md`](final_metrics/schedule_fm_horizon_windows/README.md).
+Final configuration and its motivation: [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md).
 Methods tried and not adopted (code, results, reasons): [`discarded/README.md`](discarded/README.md).
 
 ### Metrics and units
@@ -64,10 +64,7 @@ Sure_Twin/
 ├── requirements.txt          direct dependencies
 ├── requirements.lock         pinned environment (used by scripts/setup.sh)
 ├── datasets/                 MILAN, MILAN_val (+ ETTh1 as format reference)
-├── final_metrics/            results of the schedule analyses (tables, figures, README)
-│   ├── schedule_fm_horizon_windows/   3 horizons x 3 windows: chosen configuration, README
-│   └── schedule_final_metrics_*       10 min, window 9-18 only: main comparison and lambda sweep
-├── discarded/                methods tried and not adopted (code + results, see discarded/README.md)
+├── discarded/                methods tried and not adopted: src/ + results/ (same layout), see discarded/README.md
 ├── docs/
 │   ├── SETUP.md              installation
 │   ├── CLUSTER_GUIDE.md      UniTrento GPU cluster (SLURM)
@@ -84,11 +81,17 @@ Sure_Twin/
 │   ├── setup.sh              create .venv and install dependencies
 │   ├── git_update.sh         helper: git add -A, commit "Update", push (stages EVERYTHING not ignored)
 │   └── slurm/                run_train.sh, run_eval.sh (job arrays, seeds 0-9)
-└── results/
+└── results/                  every output of the adopted pipeline
     ├── RESULTS_ANALYSIS.md   written interpretation of the results
     ├── logs/                 raw console output of analysis runs
     ├── tables/               schedule_margins.json (not committed; created by schedule_conformal.py)
-    ├── costs/                sleep costs: sleep_costs*.csv, sleep_frontier/, hysteresis/, net_savings/
+    ├── final_metrics/        unmet / over-provisioning / weighted cost J of the schedule
+    │   ├── horizons_windows/     3 horizons x 3 windows: chosen configuration, README
+    │   └── lam_sweep_h10_w9-18/  10 min, window 9-18 only, with the lambda sweep
+    ├── costs/                sleep costs
+    │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
+    │   ├── net_savings/          net sleep with a wake-up cost kappa
+    │   └── hysteresis/           same, with a minimum dwell time
     └── figures/
         ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
         ├── conformal/        upper-bound plots (busiest_levels, busiest_confident, confident_pred)
@@ -197,11 +200,14 @@ python src/analysis/schedule_conformal.py --horizon 1 --day_start 9 --day_end 18
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 python src/analysis/schedule_final_metrics.py \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_sweep \
+    --out_dir results/final_metrics/lam_sweep_h10_w9-18 \
+    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
 - `schedule_conformal.py`: coverage 90% inside a daytime window and 75% outside it, with margins calibrated separately per period and per predicted-level decile. Defaults: window 8-21 h, `--day_eps 0.10`, `--night_eps 0.25`; the command above uses the chosen window (section 5).
-- `schedule_final_metrics.py`: repeats the comparison for 3 horizons x 3 windows (`--horizons`, `--windows` to restrict, for example `--horizons 1 --windows 9-18`) and writes the results to `final_metrics/` (unmet activity % and over-provisioning %, both dimensionless percentages of total activity). The per-run options of `schedule_conformal.py` (`--horizon`, `--day_start`, `--day_end`) are overridden there.
+- `schedule_final_metrics.py`: repeats the comparison for 3 horizons x 3 windows (`--horizons`, `--windows` to restrict, for example `--horizons 1 --windows 9-18`) and writes the results to `results/final_metrics/horizons_windows/` (unmet activity % and over-provisioning %, both dimensionless percentages of total activity). The per-run options of `schedule_conformal.py` (`--horizon`, `--day_start`, `--day_end`) are overridden there.
 - Weighted cost: `schedule_final_metrics.py` adds a third bar chart with `J = lam * unmet + (1 - lam) * over-provisioning` (`lam = 1` only QoS, `lam = 0` only energy) and a `cost_J` column in the CSV. `--lam` is the weight inside the window and `--lam_night` outside it, both in [0, 1]; defaults `1 - day_eps` (0.90) and `1 - night_eps` (0.75), the weights the schedule is calibrated for (a conformal bound at coverage `1 - eps` is the minimiser of J with `lam = 1 - eps`). For the same `lam` everywhere pass it twice, for example `--lam 0.8 --lam_night 0.8`. The cost of 'all hours' combines the two bands with their share of the true activity.
-- Lambda sweep: `--lam_sweep` also computes J for `lam` from 0 to 1 (`--lam_points`, default 101) with one `lam` common to every band, and writes `<base>_lamsweep.png`, `schedule_final_metrics_lamsweep.csv` (J on the grid), `..._lamsweep_best.csv` (lam intervals where each approach is the cheapest) and `..._lamsweep_cross.csv` (exact lam where each approach crosses the proposal). It does not return a 'best lam': lam is the relative cost of unmet versus waste, a design choice. It shows for which lam each approach is the cheapest, for example `python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_sweep --cal_data ... --cal_ckpts ...`.
+- Lambda sweep: `--lam_sweep` also computes J for `lam` from 0 to 1 (`--lam_points`, default 101) with one `lam` common to every band, and writes `<base>_lamsweep.png`, `schedule_final_metrics_lamsweep.csv` (J on the grid), `..._lamsweep_best.csv` (lam intervals where each approach is the cheapest) and `..._lamsweep_cross.csv` (exact lam where each approach crosses the proposal). It does not return a 'best lam': lam is the relative cost of unmet versus waste, a design choice. It shows for which lam each approach is the cheapest. The second command above runs it on the chosen configuration; pass a different `--out_dir` (`results/final_metrics/lam_sweep_h10_w9-18`), otherwise it overwrites the 3 x 3 results, which have files with the same names.
 
 ### Step 7 - Sleep costs (sleep rate, unmet traffic, wake-ups)
 
@@ -218,7 +224,7 @@ python src/analysis/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kapp
 - `schedule_costs.py`: sleep %, violations, unmet %, wake-ups/day; also split by traffic decile of the cell (`sleep_costs_by_level.csv`).
 - `schedule_net_savings.py`: same estimates, y axis = net sleep % for a wake-up cost `kappa` (in cell-steps of sleep; `kappa = 6` = one hour).
 - `schedule_hysteresis.py`: a cell sleeps only after `n` consecutive steps below `theta` (`--dwell`), applied to every predictor, so the comparison of wake-ups is fair.
-- Output: `results/costs/` (see the table below). Results: section 6c.
+- Output: one folder per script under `results/costs/` (see the table below). Results: section 6c.
 
 ### Discarded methods
 
@@ -244,13 +250,13 @@ python src/plotting/plot_concentration.py
 | `plot_confident.py` | `results/figures/conformal/confident_pred.png`, `busiest_confident.png` |
 | `busiest_levels.py` | `results/figures/conformal/busiest_levels.png` |
 | `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png`; margin tables in `results/tables/schedule_margins.json` |
-| `schedule_final_metrics.py` | `final_metrics/` (with `--lam_sweep`: also `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png`) |
-| `schedule_costs.py` | `results/costs/sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier/sleep_frontier_h<min>.png` (*) |
-| `schedule_net_savings.py` | `results/costs/net_savings/` (`net_savings.csv`, `net_savings_h<min>.png`) (*) |
-| `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) (*) |
+| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`; with `--lam_sweep --out_dir results/final_metrics/lam_sweep_h10_w9-18`: that folder, plus `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png` |
+| `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
+| `schedule_net_savings.py` | `results/costs/net_savings/` (`net_savings.csv`, `net_savings_h<min>.png`) |
+| `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
 | `plot_concentration.py` | `results/figures/data/concentration.png` |
 
-(*) The three cost scripts write into `--out_dir` (default `results/costs`, flat). The committed files were moved into the subfolders afterwards: pass `--out_dir results/costs/net_savings` (or `hysteresis`) to reproduce that layout. The outputs of the discarded scripts are listed in [`discarded/README.md`](discarded/README.md).
+These are the default output paths (`--out`, `--out_dir` to change them). The discarded scripts write under `discarded/results/`; see [`discarded/README.md`](discarded/README.md).
 
 Save the console output of an analysis run under `results/logs/` (for example `python ... | tee results/logs/analysis_<date>.txt`).
 
@@ -258,7 +264,7 @@ Save the console output of an analysis run under `results/logs/` (for example `p
 
 ## 5. Chosen configuration
 
-**Horizon 10 min, window 9-18 h** (90% coverage inside the window, 75% outside), approach *scheduled, calibrated per period*. Motivation, full table (unmet, over-provisioning and weighted cost J) and limitations: [`final_metrics/schedule_fm_horizon_windows/README.md`](final_metrics/schedule_fm_horizon_windows/README.md). Adding the weighted cost J does not change the choice.
+**Horizon 10 min, window 9-18 h** (90% coverage inside the window, 75% outside), approach *scheduled, calibrated per period*. Motivation, full table (unmet, over-provisioning and weighted cost J) and limitations: [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md). Adding the weighted cost J does not change the choice.
 
 ---
 
@@ -301,19 +307,19 @@ Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 
 ## 6b. Further results (27 Nov 2026)
 
-**Weighted cost J and lambda sweep** (10 min, window 9-18; details in `final_metrics/schedule_final_metrics_lamsweep*.csv`)
+**Weighted cost J and lambda sweep** (10 min, window 9-18; details in `results/final_metrics/lam_sweep_h10_w9-18/schedule_final_metrics_lamsweep*.csv`)
 - With one `lam` for every band no value makes the scheduled approach the cheapest everywhere: it wins from `lam` about 0.92 inside the window and for `lam` between about 0.67 and 0.77 outside it. This supports a different `lam` per band (0.90 and 0.75 by default).
 - At the default weights the scheduled approach practically ties with the best fixed level in each band: in the window fixed 90% is marginally cheaper (J 2.614 against 2.618), outside it the schedule is marginally cheaper than fixed 75% (4.234 against 4.239). Its advantage is that it is the single policy that reaches both over the 24 hours.
 - Below `lam` about 0.66 the point forecast without margins is the cheapest: margins are worth it only if unmet costs more than about twice the waste.
 - Caveat: `lam = 1 - eps` is the loss the schedule is designed to minimise, so this is a consistency check, not an independent validation.
 
-**Finer bins on the busiest decile** (3 horizons x 3 windows; [`discarded/final_metrics/adaptive_bins_all/README.md`](discarded/final_metrics/adaptive_bins_all/README.md)): small, consistent gain (about -2% of J in the window), not adopted as the proposal.
+**Finer bins on the busiest decile** (3 horizons x 3 windows; [`discarded/results/final_metrics/adaptive_bins_all/README.md`](discarded/results/final_metrics/adaptive_bins_all/README.md)): small, consistent gain (about -2% of J in the window), not adopted as the proposal.
 
 ---
 
 ## 6c. Sleep costs (28 Nov 2026)
 
-Threshold rule of Step 7, test set, all 2500 cells. Numbers at horizon 10 min, `theta` = median of `y` on val (70 a.u.), level margin at eps = 0.10; full grids in `results/costs/`. Sleep % is a first-order proxy of the energy saving, not energy.
+Threshold rule of Step 7, test set, all 2500 cells. Numbers at horizon 10 min, `theta` = median of `y` on val (70 a.u.), level margin at eps = 0.10; full grids in `results/costs/sleep_costs/`, `net_savings/` and `hysteresis/`. Sleep % is a first-order proxy of the energy saving, not energy.
 
 | Estimate | sleep % | unmet % | wake-ups/day | net sleep %, kappa = 6 |
 |---|---|---|---|---|
@@ -343,6 +349,6 @@ Two refinements of the margin for the sleep decision (decision-margin conformal,
 | [`docs/CLUSTER_GUIDE.md`](docs/CLUSTER_GUIDE.md) | UniTrento GPU cluster: SLURM, CUDA, job scripts |
 | [`docs/DATA_NOTES.md`](docs/DATA_NOTES.md) | Meaning of the variable, data format, checks and decisions |
 | [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md) | Interpretation of accuracy, conformal, schedule and sleep-cost results |
-| [`final_metrics/schedule_fm_horizon_windows/README.md`](final_metrics/schedule_fm_horizon_windows/README.md) | Choice of horizon and window for the schedule (with weighted cost J) |
+| [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md) | Choice of horizon and window for the schedule (with weighted cost J) |
 | [`discarded/README.md`](discarded/README.md) | Methods not adopted: why, commands, outputs |
-| [`discarded/final_metrics/adaptive_bins_all/README.md`](discarded/final_metrics/adaptive_bins_all/README.md) | Finer bins on the busiest decile: all horizons and windows, how they were produced |
+| [`discarded/results/final_metrics/adaptive_bins_all/README.md`](discarded/results/final_metrics/adaptive_bins_all/README.md) | Finer bins on the busiest decile: all horizons and windows, how they were produced |

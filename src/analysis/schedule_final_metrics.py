@@ -36,7 +36,8 @@ all hours / window hours / other hours. The model outputs are loaded once per ho
     - merged: ONE scatter per period, x = over-provisioning, y = unmet, one marker per approach
               (bottom-left is better; the dashed line is the Pareto front of the approaches)
 
-Saved in --out_dir (default "final_metrics"):
+Saved in --out_dir (default results/final_metrics/horizons_windows; for the lambda sweep on one combination
+use --out_dir results/final_metrics/lam_sweep_h10_w9-18, so the two runs do not overwrite each other):
     schedule_final_metrics_h<min>_w<start>-<end>.png          bars, one per combination (3 horizons x 3 windows = 9)
     schedule_final_metrics_h<min>_w<start>-<end>_stacked.png  stacked bars, one per combination
     schedule_final_metrics_h<min>_w<start>-<end>_merged.png   merged scatter, one per combination
@@ -47,7 +48,8 @@ Usage (from the repository root; data/checkpoint options as in schedule_conforma
         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
     python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18   # a single combination
     python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-19 --lam 0.8 --lam_night 0.8
-    python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_sweep   # + lambda sweep
+    python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_sweep \
+        --out_dir results/final_metrics/lam_sweep_h10_w9-18                                   # + lambda sweep
 
 --horizons are 1-based like --horizon (1 = 10 min, 2 = 20 min, 3 = 30 min). The per-run options of
 schedule_conformal.py (--horizon, --day_start, --day_end, --out*) are accepted but overridden here.
@@ -85,7 +87,7 @@ def parse_window(s):
 def parse_all():
     """Own options + every option of schedule_conformal.py."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default="final_metrics")
+    ap.add_argument("--out_dir", default="results/final_metrics/horizons_windows")
     ap.add_argument("--horizons", type=int, nargs="*", default=[1, 2, 3],
                     help="1-based horizons to run (1 = 10 min, 2 = 20 min, 3 = 30 min)")
     ap.add_argument("--windows", nargs="*", default=["8-21", "9-18", "9-19"],

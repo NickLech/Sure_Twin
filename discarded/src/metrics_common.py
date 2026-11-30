@@ -1,11 +1,12 @@
 """
-Funzioni condivise per metriche, baseline iso, bootstrap e grafici di confronto.
+Shared helpers of schedule_adaptive_bins.py and schedule_busy_gate.py: metrics, iso baselines, bootstrap
+and comparison figures.
 
-Cosa fa questo file:
-- Calcola cover, unmet %, over-provisioning % e costo pesato J su scala originale [a.u.].
-- Stima la frontiera ottenuta scalando il margine della schedule base con una costante alpha.
-- Calcola intervalli di confidenza bootstrap a blocchi sui giorni per i delta rispetto alla frontiera.
-- Genera i grafici di frontiera e di guadagno/perdita rispetto a schedule base e STID point.
+What it does:
+- Computes coverage, unmet %, over-provisioning % and the weighted cost J in the original scale [a.u.].
+- Builds the frontier obtained by scaling the margin of the base schedule by a constant alpha.
+- Computes block-bootstrap confidence intervals over days for the deltas against that frontier.
+- Draws the frontier figure and the gain / loss figure against the base schedule and the STID point forecast.
 """
 import csv
 from pathlib import Path
@@ -32,50 +33,50 @@ NAN = float("nan")
 
 
 # ----------------------------------------------------------------------
-# Argomenti e caricamento dati
+# Arguments and data loading
 # ----------------------------------------------------------------------
 def add_args(ap):
     ap.add_argument("--lam", type=float, default=None,
-                    help="peso di unmet in J = lam*unmet + (1-lam)*overprov nella finestra; default 1 - day_eps")
+                    help="weight of unmet in J = lam*unmet + (1-lam)*overprov inside the window; default 1 - day_eps")
     ap.add_argument("--lam_night", type=float, default=None,
-                    help="come --lam ma fuori finestra; default 1 - night_eps")
+                    help="same as --lam, outside the window; default 1 - night_eps")
     ap.add_argument("--tiers", type=float, nargs="*", default=[0.5, 0.75, 0.9, 0.97],
-                    help="quantili della media su train per dividere le celle in tier statici")
+                    help="quantiles of the train mean used to split the cells into static tiers")
 
 
 def set_lambdas(args):
-    """Risolve i pesi J di default dopo aver letto day_eps e night_eps."""
+    """Sets the default J weights once day_eps and night_eps are known."""
     if args.lam is None:
         args.lam = 1 - args.day_eps
     if args.lam_night is None:
         args.lam_night = 1 - args.night_eps
     if not (0 <= args.lam <= 1 and 0 <= args.lam_night <= 1):
-        raise SystemExit("--lam e --lam_night devono essere in [0, 1]")
+        raise SystemExit("--lam and --lam_night must be in [0, 1]")
 
 
 def load_horizon(args):
-    """Carica split di calibrazione/valutazione e colonne delle celle tenute."""
+    """Calibration and evaluation splits, and the columns of the kept cells."""
     cal, ev = sc.load_cal_ev(args)
     cols = kept_columns(args, load_series(Path(args.data) / "test_data.npy").shape[1])
     return cal, ev, cols
 
 
 def ref_bounds(cal, ev, args):
-    """Calcola il bound di riferimento (schedule a 10 decili) su `ev` calibrato su `cal`."""
+    """Reference bound (schedule with 10 deciles) on `ev`, calibrated on `cal`."""
     bounds, _, _ = sc.build_bounds(sc.Calib(cal, ev, args), ev, args)
     return bounds[sc.K_SCHED]
 
 
 # ----------------------------------------------------------------------
-# Metriche
+# Metrics
 # ----------------------------------------------------------------------
 def day_mask(ev, args):
-    """Maschera bool [finestre, celle] per i target che cadono nella finestra ad alta copertura."""
+    """Boolean mask [windows, cells] of the targets that fall inside the high-coverage window."""
     return np.broadcast_to(sc.in_window(ev["slot"], args.day_start, args.day_end)[:, None], ev["truth"].shape)
 
 
 def compute(est, truth, mask=None):
-    """Restituisce cover (0-1), unmet % e over-provisioning % sull'attività vera nella maschera."""
+    """Coverage (0-1), unmet % and over-provisioning % of the true activity inside the mask."""
     t, e = (truth, est) if mask is None else (truth[mask], est[mask])
     if t.size == 0 or t.sum() <= 0:
         return {"cover": NAN, "unmet_%": NAN, "overprov_%": NAN}
@@ -86,7 +87,7 @@ def compute(est, truth, mask=None):
 
 
 def evaluate(estimates, truth, day, args, group=None, extra=None):
-    """Valuta {approccio: {periodo: metriche}} dentro `group` (None = tutte le coppie)."""
+    """{approach: {period: metrics}} inside `group` (None = all pairs)."""
     g = np.ones(truth.shape, dtype=bool) if group is None else group
     masks = {"all hours": g, "window": g & day, "other hours": g & ~day}
     total = truth[g].sum()
@@ -107,13 +108,13 @@ def evaluate(estimates, truth, day, args, group=None, extra=None):
 
 
 def evaluate_scopes(estimates, truth, day, args, scopes, extra=None):
-    """Applica evaluate() su una struttura {scope: {gruppo: maschera_or_None}}."""
+    """Applies evaluate() to a structure {scope: {group: mask or None}}."""
     return {s: {g: evaluate(estimates, truth, day, args, m, extra) for g, m in groups.items()}
             for s, groups in scopes.items()}
 
 
 def per_cell_stats(est, truth):
-    """Statistiche per cella di unmet % (sull'attività della cella) e copertura."""
+    """Per-cell statistics of unmet % (of that cell's activity) and coverage."""
     u = 100 * np.maximum(truth - est, 0).sum(0) / np.maximum(truth.sum(0), 1e-12)
     cov = (truth <= est).mean(0)
     return {"unmet_med": float(np.median(u)), "unmet_p90": float(np.percentile(u, 90)),
@@ -123,15 +124,15 @@ def per_cell_stats(est, truth):
 
 
 def fmt(m):
-    """Formatta 'cover unmet% over%' in 24 caratteri."""
+    """Formats 'cover unmet% over%' in 24 characters."""
     return f"{m['cover']:6.3f} {m['unmet_%']:8.2f} {m['overprov_%']:8.2f}"
 
 
 # ----------------------------------------------------------------------
-# Frontiera a margine scalato con alpha e controllo bootstrap sui giorni
+# Frontier of the margin scaled by alpha, and bootstrap over days
 # ----------------------------------------------------------------------
 def match_alpha(pred, margin, truth, key, target):
-    """Trova alpha via bisezione tale che `key` di pred + alpha*margin uguagli `target`."""
+    """Alpha (by bisection) such that metric `key` of pred + alpha * margin equals `target`."""
     lo, hi = 0.0, 5.0
     for _ in range(30):
         mid = 0.5 * (lo + hi)
@@ -142,7 +143,7 @@ def match_alpha(pred, margin, truth, key, target):
 
 
 def iso_baselines(pred, ref_bound, truth, est):
-    """Restituisce (bound_iso_over, bound_iso_unmet, alpha_over, alpha_unmet) rispetto a `est`."""
+    """(bound_iso_over, bound_iso_unmet, alpha_over, alpha_unmet): scaled base bounds matching `est`."""
     margin = np.maximum(ref_bound - pred, 0.0)
     m = compute(est, truth)
     a_o = match_alpha(pred, margin, truth, "overprov_%", m["overprov_%"])
@@ -151,14 +152,14 @@ def iso_baselines(pred, ref_bound, truth, est):
 
 
 def frontier_deltas(pred, ref_bound, truth, est):
-    """Calcola (d_unmet@iso-over, d_over@iso-unmet); valori negativi = meglio della frontiera."""
+    """(d_unmet at iso-over, d_over at iso-unmet); negative = better than the frontier."""
     io, iu, _, _ = iso_baselines(pred, ref_bound, truth, est)
     m, mo, mu = (compute(e, truth) for e in (est, io, iu))
     return float(m["unmet_%"] - mo["unmet_%"]), float(m["overprov_%"] - mu["overprov_%"])
 
 
 def bootstrap_frontier_ci(pred, ref_bound, truth, est, days, n_iter=200, seed=0):
-    """CI al 95% (percentile) sui delta rispetto alla frontiera campionando i giorni con reinserimento."""
+    """95% percentile CI of the deltas against the frontier, resampling days with replacement."""
     if n_iter <= 0:
         return None
     uniq_days, inv = np.unique(days, return_inverse=True)
@@ -180,7 +181,7 @@ def bootstrap_frontier_ci(pred, ref_bound, truth, est, days, n_iter=200, seed=0)
 
 
 def figure_frontier(path, pred, ref_bound, truth, est, title):
-    """Confronta unmet vs over-provisioning del metodo con la curva pred + alpha * margine_base."""
+    """Unmet vs over-provisioning of each method against the curve pred + alpha * base margin."""
     margin = np.maximum(ref_bound - pred, 0.0)
     pts = [compute(pred + a * margin, truth) for a in np.linspace(0.0, 1.6, 33)]
     fig, ax = plt.subplots(figsize=(7.5, 5.5))
@@ -201,7 +202,7 @@ def figure_frontier(path, pred, ref_bound, truth, est, title):
 
 
 def figure_gain_vs_baselines(path, pred, ref_bound, truth, day, cand_name, cand_est, args, title):
-    """Grafico stile schedule_final_metrics: scatter per periodo + delta (pp) vs schedule base e STID point."""
+    """Figure in the style of schedule_final_metrics: scatter per period + deltas (pp) vs base schedule and STID point."""
     masks = {"all hours": np.ones(truth.shape, dtype=bool),
              "window": day,
              "other hours": ~day}
@@ -209,11 +210,11 @@ def figure_gain_vs_baselines(path, pred, ref_bound, truth, day, cand_name, cand_
 
     fig, axes = plt.subplots(1, 2, figsize=(15.5, 5.4))
 
-    # Pannello sinistro: scatter (overprov, unmet) per periodo come in schedule_final_metrics
+    # Left panel: scatter (overprov, unmet) per period, as in schedule_final_metrics
     ax = axes[0]
     styles = [
         (K_POINT, pred, "tab:blue", "o", "STID point"),
-        (K_REF, ref_bound, "tab:green", "s", "schedule base (10 decili)"),
+        (K_REF, ref_bound, "tab:green", "s", "base schedule (10 deciles)"),
         (cand_name, cand_est, "tab:red", "^", cand_name),
     ]
     for idx_p, (p, m) in enumerate(masks.items()):
@@ -230,7 +231,7 @@ def figure_gain_vs_baselines(path, pred, ref_bound, truth, day, cand_name, cand_
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8, loc="best")
 
-    # Pannello destro: delta rispetto a schedule base e a STID point su all hours
+    # Right panel: deltas against the base schedule and the STID point forecast, all hours
     ax = axes[1]
     m_cand = compute(cand_est, truth, masks["all hours"])
     m_ref = compute(ref_bound, truth, masks["all hours"])
@@ -270,10 +271,10 @@ def figure_gain_vs_baselines(path, pred, ref_bound, truth, day, cand_name, cand_
 
 
 # ----------------------------------------------------------------------
-# Tier statici delle celle (media su train, senza leakage sul test)
+# Static tiers of the cells (train mean, no leakage from the test)
 # ----------------------------------------------------------------------
 def static_tiers(args, cols):
-    """Restituisce indice tier per cella, media su train, nomi tier e serie train."""
+    """Tier index per cell, train mean, tier names and the train series."""
     train = load_series(Path(args.data) / "train_data.npy")[:, cols]
     mean = train.mean(0)
     tier = np.searchsorted(np.quantile(mean, args.tiers), mean, side="right")
@@ -296,10 +297,10 @@ def tier_info(tier, mean, names, truth):
 
 
 # ----------------------------------------------------------------------
-# Esportazione CSV
+# CSV export
 # ----------------------------------------------------------------------
 def to_rows(method, horizon_min, window, res, params=None):
-    """Appiattisce {scope: {gruppo: {approccio: {periodo: metriche}}}} in righe CSV."""
+    """Flattens {scope: {group: {approach: {period: metrics}}}} into CSV rows."""
     params = params or {}
     return [{"method": method, "horizon_min": horizon_min, "window": window, "scope": scope, "group": group,
              "approach": approach, "period": p, "params": params.get(approach, ""), **per[p]}

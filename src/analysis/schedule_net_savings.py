@@ -11,7 +11,7 @@ Companion of schedule_costs.py (same estimates, same sweeps over eps and theta).
 kappa is the cost of one wake-up expressed in cell-steps of sleep (1 step = 10 min). kappa = 0 is
 the plain sleep %; kappa = 6 means a wake-up wastes one hour of sleep. Rows = kappa, columns = theta.
 
-Saved in --out_dir (default results/costs):
+Saved in --out_dir (default results/costs/net_savings):
     net_savings_h<min>.png    one figure per horizon
     net_savings.csv           one row per (horizon, kappa, theta, approach, eps)
 
@@ -84,7 +84,7 @@ def figure(rows, args, kappas, xkey, xlabel, path):
 
 def main():
     own = own_args()
-    args = scost.parse_all()
+    args = scost.parse_all(out_dir="results/costs/net_savings")
     xkey, xlabel = (("unmet_%", "unmet activity [% of total y]") if own.x == "unmet"
                     else ("viol_all_%", "violations [% of ALL cell-steps]"))
     os.makedirs(args.out_dir, exist_ok=True)

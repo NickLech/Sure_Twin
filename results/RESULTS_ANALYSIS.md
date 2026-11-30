@@ -129,7 +129,7 @@ An up-to-date list of open problems and next steps is in [`Current_Status.md`](.
 
 ## 8. Time-of-day schedule (final configuration)
 
-Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/schedule_fm_horizon_windows/README.md`](../final_metrics/schedule_fm_horizon_windows/README.md) and `final_metrics/schedule_fm_horizon_windows/schedule_final_metrics_all.csv` (the CSV directly in `final_metrics/` holds only 10 min, window 9-18, together with the λ sweep).
+Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md) and `results/final_metrics/horizons_windows/schedule_final_metrics_all.csv`. The λ sweep (10 min, window 9-18 only) is in `results/final_metrics/lam_sweep_h10_w9-18/`.
 
 Two metrics, both dimensionless percentages of the total activity on the test set:
 - **unmet** = sum(max(true - bound, 0)) / sum(true): activity not covered (lower = safer);
@@ -150,7 +150,7 @@ Refinements of the margin (busy gate, finer bins on the busiest decile) were tes
 
 ## 9. Sleep costs (run of 28 Nov 2026)
 
-`src/analysis/schedule_costs.py`, `schedule_net_savings.py`, `schedule_hysteresis.py`; outputs in `results/costs/`. A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
+`src/analysis/schedule_costs.py`, `schedule_net_savings.py`, `schedule_hysteresis.py`; outputs in `results/costs/sleep_costs/`, `net_savings/` and `hysteresis/`. A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
 
 | Estimate | sleep % | unmet % | wake-ups per cell and day | net sleep %, κ = 6 |
 |---|---|---|---|---|

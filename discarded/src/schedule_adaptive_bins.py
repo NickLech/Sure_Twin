@@ -1,12 +1,15 @@
 """
-Ablazione sul numero e sulla forma dei bin (decili uniformi o top-split) per la schedule Mondrian.
+Ablation on the number and shape of the level bins (equal-size quantile bins or top split) of the
+Mondrian schedule. Discarded: small gain (see discarded/README.md).
 
-Cosa fa questo file:
-- Confronta varianti del binning del livello predetto (--n_bins_list) e/o split dell'ultimo decile
-  (--top_splits, che divide il decile 90-100% in k sotto-bin mantenendo i primi 9 decili).
-- Confronta ogni variante con la schedule base (10 decili) e con la curva a margine scalato con alpha,
-  includendo intervalli di confidenza bootstrap sui giorni (--bootstrap_iters).
-- Salva adaptive_bins_metrics.csv, il grafico di frontiera e il grafico di guadagno vs base/STID.
+What it does:
+- Compares variants of the predicted-level binning (--n_bins_list) and/or a split of the last decile
+  (--top_splits: the 90-100% decile is split into k sub-bins, the first 9 deciles are kept).
+- Compares every variant with the base schedule (10 deciles) and with the curve obtained by scaling the
+  base margin by a constant alpha, with block-bootstrap confidence intervals over days (--bootstrap_iters).
+- Saves adaptive_bins_metrics.csv, the frontier figure and the gain figure vs base / STID point.
+
+Usage (from the repository root): see discarded/README.md.
 """
 import argparse
 import os
@@ -25,19 +28,19 @@ MIN_GROUP = 100
 
 
 # ----------------------------------------------------------------------
-# Argomenti
+# Arguments
 # ----------------------------------------------------------------------
 def parse_all(argv=None):
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default="discarded/final_metrics/adaptive_bins")
+    ap.add_argument("--out_dir", default="discarded/results/final_metrics/adaptive_bins")
     ap.add_argument("--horizons", type=int, nargs="*", default=[1, 2, 3])
     ap.add_argument("--n_bins_list", type=int, nargs="*", default=[5, 10, 20],
-                    help="numeri di bin quantili uniformi da confrontare")
+                    help="numbers of equal-size quantile bins to compare")
     ap.add_argument("--top_splits", type=int, nargs="*", default=[0, 2, 4],
-                    help="sotto-bin in cui dividere l'ultimo decile (0 = disabilitato; k -> 9 decili + k sotto-bin)")
+                    help="sub-bins of the last decile (0 = disabled; k -> 9 deciles + k sub-bins)")
     ap.add_argument("--bootstrap_iters", type=int, default=200,
-                    help="iterazioni di bootstrap a blocchi sui giorni per i CI dei delta (0 = disabilitato)")
-    ap.add_argument("--seed", type=int, default=0, help="seed per il bootstrap")
+                    help="block-bootstrap iterations over days for the CIs of the deltas (0 = disabled)")
+    ap.add_argument("--seed", type=int, default=0, help="seed of the bootstrap")
     mc.add_args(ap)
     extra, rest = ap.parse_known_args(argv)
     args = sc.parse_args(["--day_start", "9", "--day_end", "18"] + rest)
@@ -48,10 +51,10 @@ def parse_all(argv=None):
 
 
 # ----------------------------------------------------------------------
-# Costruzione soglie e calibrazione Mondrian dei margini
+# Bin edges and Mondrian calibration of the margins
 # ----------------------------------------------------------------------
 def build_edges(pred, n_bins=None, top_split=0):
-    """Restituisce (edges, label_bin, n_tot_bins) per bin uniformi oppure decili + split del top decile."""
+    """Returns (edges, total number of bins) for equal-size bins, or for deciles + split of the top decile."""
     if top_split and top_split > 0:
         dec_edges = np.quantile(pred, np.linspace(0.1, 0.9, 9))
         top_q = np.linspace(0.9, 1.0, top_split + 1)[1:-1]
@@ -59,12 +62,12 @@ def build_edges(pred, n_bins=None, top_split=0):
         edges = np.concatenate([dec_edges, top_edges])
         return edges, 9 + top_split
     if n_bins is None or n_bins < 1:
-        raise ValueError("n_bins deve essere >= 1")
+        raise ValueError("n_bins must be >= 1")
     return np.quantile(pred, np.linspace(0, 1, n_bins + 1)[1:-1]), n_bins
 
 
 class BinCalib:
-    """Calibra un margine per (periodo, bin del livello predetto) sui residui truth - pred."""
+    """Calibrates one margin per (period, predicted-level bin) on the residuals truth - pred."""
 
     def __init__(self, cal, args, n_bins=None, top_split=0):
         self.args = args
@@ -75,7 +78,7 @@ class BinCalib:
         sel = [[(lb == b) & (day == p) for p in (True, False)] for b in range(self.n_bins)]
         small = min(s.sum() for pair in sel for s in pair)
         if small < MIN_GROUP:
-            raise ValueError(f"binning ({self.n_bins} bin): solo {small} coppie nel gruppo più piccolo")
+            raise ValueError(f"binning ({self.n_bins} bins): only {small} pairs in the smallest group")
         self.q_day = np.array([max(0.0, conf_q(res[pair[0]], args.day_eps)) for pair in sel])
         self.q_night = np.array([max(0.0, conf_q(res[pair[1]], args.night_eps)) for pair in sel])
 
@@ -87,7 +90,7 @@ class BinCalib:
 
 
 # ----------------------------------------------------------------------
-# Report e esecuzione
+# Report and run
 # ----------------------------------------------------------------------
 def uo(m):
     return f"{m['unmet_%']:5.2f}/{m['overprov_%']:5.2f}"
@@ -95,7 +98,7 @@ def uo(m):
 
 def print_report(res, info, names, deltas, cis, args):
     glob = res["global"]["all cells"]
-    print("\n== 1) GLOBALE, TUTTE LE CELLE, all hours (negativo = meglio della frontiera a margine scalato) ==")
+    print("\n== 1) GLOBAL, ALL CELLS, all hours (negative = better than the scaled-margin frontier) ==")
     print(f"{'approach':38s} {'cover':>6s} {'unmet%':>8s} {'over%':>8s} | "
           f"{'d_unmet@iso-over':>16s} {'CI95_unmet':>15s} | {'d_over@iso-unmet':>16s} {'CI95_over':>15s}")
     for n in names:
@@ -109,7 +112,7 @@ def print_report(res, info, names, deltas, cis, args):
             tail = ""
         print(f"{n:38s} {mc.fmt(glob[n]['all hours'])} | {tail}")
 
-    print("\n== 2) PER TIER STATICO (media su train), all hours: unmet% / over% ==")
+    print("\n== 2) PER STATIC TIER (train mean), all hours: unmet% / over% ==")
     print(f"{'tier':14s} {'act%':>5s} | " + " | ".join(f"{n[:12]:^12s}" for n in names))
     for name, t in info["tier"].items():
         print(f"{name:14s} {t['share_activity_%']:5.1f} | "
@@ -171,7 +174,7 @@ def run_one(cal, ev, args, cols):
 def main():
     args = parse_all()
     if not (0 < args.day_eps < 1 and 0 < args.night_eps < 1):
-        raise SystemExit("--day_eps e --night_eps devono essere in (0, 1)")
+        raise SystemExit("--day_eps and --night_eps must be in (0, 1)")
     os.makedirs(args.out_dir, exist_ok=True)
     rows = []
     for h in args.horizons:

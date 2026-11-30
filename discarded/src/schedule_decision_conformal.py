@@ -27,7 +27,7 @@ Compared on the test set, with the same minimum dwell time n (see schedule_hyste
     net sleep % = sleep_% - 100 * kappa * wakeups_per_cell_day / STEPS_PER_DAY
     x = unmet_%  (or viol_all_% with --x viol_all)
 
-Saved in --out_dir (default results/costs):
+Saved in --out_dir (default discarded/results/costs/decision_conformal):
     decision_conformal_h<min>.png   rows = dwell n, columns = theta, one kappa (--kappa)
     decision_conformal.csv          every (horizon, kappa, dwell, theta, approach, eps)
 and printed: net sleep at eps_ref, and the mean gain of the decision margin over the level margin at equal
@@ -181,7 +181,7 @@ def figure(rows, args, own, xkey, xlabel, path):
 
 def main():
     own = own_args()
-    args = scost.parse_all()
+    args = scost.parse_all(out_dir="discarded/results/costs/decision_conformal")
     if own.kappa not in own.kappas:
         own.kappas.append(own.kappa)
     xkey, xlabel = (("unmet_%", "unmet activity [% of total y]") if own.x == "unmet"

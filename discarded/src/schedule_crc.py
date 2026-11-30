@@ -24,7 +24,7 @@ Notes
   * Windows are time-correlated: the guarantee is marginal, not per day. Calibration (val) and test are
     different periods, so the realised risk can drift.
 
-Saved in --out_dir (default results/costs):
+Saved in --out_dir (default discarded/results/costs/CRC):
     crc_frontier_h<min>.png   rows = dwell, columns = theta: net sleep vs realised risk (CRC vs level conformal)
     crc_control_h<min>.png    realised risk on test vs target alpha (the diagonal = perfect control)
     crc.csv                   every (horizon, kappa, dwell, theta, approach, alpha / eps)
@@ -249,7 +249,7 @@ def figure_control(rows, args, own, path):
 
 def main():
     own = own_args()
-    args = scost.parse_all()
+    args = scost.parse_all(out_dir="discarded/results/costs/CRC")
     if own.kappa not in own.kappas:
         own.kappas.append(own.kappa)
     os.makedirs(args.out_dir, exist_ok=True)

@@ -36,5 +36,5 @@ At every horizon, 9-18 has the lowest J in both bands (at 10 min: J window 2.62 
 
 - The differences between the three windows are very small (≤ 0.07 in J at 10 min; 9-18 and 9-19 are practically tied in the window band). The choice of 9-18 is a marginal optimization; the choice of horizon 10 min is clear-cut.
 - J for "all hours" is not shown on purpose: it is not comparable across windows, because changing the window also changes which hours are weighted with λ = 0.90 and which with λ = 0.75 (a wider window looks cheaper only for this reason).
-- λ = 1 − ε is the loss the schedule is designed to minimise, so this comparison is consistent with the method but is not an independent validation. The λ sweep (`schedule_final_metrics_lamsweep*.csv`, horizon 10 min, window 9-18) shows for which λ the scheduled approach is the cheapest: λ ≥ 0.92 in the window, 0.67 ≤ λ ≤ 0.77 outside the window.
+- λ = 1 − ε is the loss the schedule is designed to minimise, so this comparison is consistent with the method but is not an independent validation. The λ sweep (`../lam_sweep_h10_w9-18/schedule_final_metrics_lamsweep*.csv`, horizon 10 min, window 9-18) shows for which λ the scheduled approach is the cheapest: λ ≥ 0.92 in the window, 0.67 ≤ λ ≤ 0.77 outside the window.
 - Costs are percentages of the total true activity index (arbitrary units, [a.u.]); they are not energy.

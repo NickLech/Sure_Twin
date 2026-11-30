@@ -1,7 +1,7 @@
 """Comparison tables (all horizons x all windows) from the adaptive_bins_metrics.csv files.
 
-Reads the CSVs written by schedule_adaptive_bins.py (one per window run) and writes a README-style
-Markdown file with two tables, the base schedule (10 deciles) against one variant (default: deciles+top8):
+Reads the CSVs written by schedule_adaptive_bins.py (one per window run) and prints (or, with --out, writes)
+README-style Markdown with two tables, the base schedule (10 deciles) against one variant (default: deciles+top8):
 
   Table 1  weighted cost J per band (window / other hours), base vs variant, and relative change
   Table 2  gain of the variant against the "same schedule with the margin scaled by alpha" frontier:
@@ -9,10 +9,11 @@ Markdown file with two tables, the base schedule (10 deciles) against one varian
            with the 95% bootstrap interval (a gain is real when the interval does not contain 0)
 
 Usage (from the repo root):
-  python discarded/src/make_bins_table.py "final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" \
-      --variant deciles+top8 --out final_metrics/adaptive_bins_all/README.md
+  python discarded/src/make_bins_table.py \
+      "discarded/results/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
 
-Read-only on the inputs; nothing else is touched.
+Read-only on the inputs. --out overwrites the given file: do NOT point it at
+discarded/results/final_metrics/adaptive_bins_all/README.md, which holds more than these tables.
 """
 import argparse
 import csv

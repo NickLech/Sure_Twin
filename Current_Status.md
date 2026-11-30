@@ -43,8 +43,9 @@ In almost every case the extra complexity gave a negligible gain.
 - `scripts/git_update.sh` runs `git add -A` + commit "Update" + push: it stages everything not ignored.
 - `datasets/MILAN/cell_ids.npy` is missing: `--exclude` then needs `milan_raw.csv`.
 - `results/figures/schedule/schedule_summary.png` and `results/tables/schedule_margins.json` are not committed (created by `schedule_conformal.py`).
-- The docstring of `discarded/src/make_bins_table.py` suggests `--out .../adaptive_bins_all/README.md`, which would overwrite that README.
-- The cost scripts write flat into `results/costs/`; the committed results were moved into subfolders by hand.
+- `analyse_result.py` doubles as a script and as the shared library of every analysis script, and the discarded scripts reach `src/analysis/` through `sys.path`: works, but fragile if files move.
+
+Fixed on 30 Nov 2026: all outputs now live under `results/` (and `discarded/results/` for the discarded methods), every script writes by default into the folder its committed results are in, the discarded scripts are documented in English, and the logs are in `results/logs/` and `discarded/results/logs/`.
 
 ## 4. Possible next steps
 

@@ -1,10 +1,13 @@
 """
-Busy-gated conformal schedule (risultato negativo documentato, versione compatta).
+Busy-gated conformal schedule (documented negative result, compact version).
 
-Cosa fa questo file:
-- Applica il margine Mondrian solo dove pred >= tau (--busy_thr oppure 'auto' su calibrazione/val).
-- Confronta il busy gate con la schedule base (10 decili), con le baseline iso-alpha e con STID point.
-- Salva busy_gate_metrics.csv, il grafico di frontiera, la scelta di tau e il grafico vs base/STID.
+What it does:
+- Adds the Mondrian margin only where pred >= tau (--busy_thr, or 'auto': chosen on the calibration / val split).
+- Compares the busy gate with the base schedule (10 deciles), with the iso-alpha baselines (base margin scaled
+  by a constant to match the gate on over-provisioning or on unmet) and with the STID point forecast.
+- Saves busy_gate_metrics.csv, the frontier figure, the choice of tau and the gain figure vs base / STID point.
+
+Usage (from the repository root): see discarded/README.md.
 """
 import argparse
 import os
@@ -29,17 +32,17 @@ MIN_GROUP = 200
 
 
 # ----------------------------------------------------------------------
-# Argomenti
+# Arguments
 # ----------------------------------------------------------------------
 def parse_all(argv=None):
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default="discarded/final_metrics/busy_gate")
+    ap.add_argument("--out_dir", default="discarded/results/final_metrics/busy_gate")
     ap.add_argument("--horizons", type=int, nargs="*", default=[1, 2, 3])
     ap.add_argument("--busy_thr", default="auto",
-                    help="'auto' per scegliere tau su val entro --max_unmet_increase, oppure soglia numerica [a.u.]")
+                    help="'auto' to choose tau on val within --max_unmet_increase, or a numeric threshold [a.u.]")
     ap.add_argument("--max_unmet_increase", type=float, default=0.25,
-                    help="aumento massimo tollerato di unmet % globale su val in modalità auto")
-    ap.add_argument("--n_tau", type=int, default=24, help="numero di soglie candidate nella ricerca auto")
+                    help="largest accepted increase of the global unmet %% on val in auto mode (percentage points)")
+    ap.add_argument("--n_tau", type=int, default=24, help="number of candidate thresholds in the auto search")
     mc.add_args(ap)
     extra, rest = ap.parse_known_args(argv)
     args = sc.parse_args(["--day_start", "9", "--day_end", "18"] + rest)
@@ -52,16 +55,16 @@ def parse_all(argv=None):
 
 
 # ----------------------------------------------------------------------
-# Margini gated e ricerca soglia tau
+# Gated margins and search of the threshold tau
 # ----------------------------------------------------------------------
 class GatedCalib:
-    """Calibra i margini Mondrian solo sulle coppie busy (pred >= tau); quiet ha margine nullo."""
+    """Calibrates the Mondrian margins on the busy pairs only (pred >= tau); quiet pairs get no margin."""
 
     def __init__(self, cal, tau, args):
         self.tau, self.args = tau, args
         busy = cal["pred"] >= tau
         if not busy.any():
-            raise ValueError("nessuna coppia busy in calibrazione: abbassa --busy_thr")
+            raise ValueError("no busy pair in the calibration split: lower --busy_thr")
         day = sc.in_window(cal["slot"], args.day_start, args.day_end)[:, None]
         res = cal["truth"] - cal["pred"]
         n = N_BINS
@@ -74,7 +77,7 @@ class GatedCalib:
                 break
             n -= 1
         if small < MIN_GROUP:
-            raise ValueError(f"insieme busy troppo piccolo ({small} coppie minime): abbassa --busy_thr")
+            raise ValueError(f"busy set too small (smallest group {small} pairs): lower --busy_thr")
         self.n_bins = n
         self.q_day = np.array([max(0.0, conf_q(res[pair[0]], args.day_eps)) for pair in sel])
         self.q_night = np.array([max(0.0, conf_q(res[pair[1]], args.night_eps)) for pair in sel])
@@ -89,7 +92,7 @@ class GatedCalib:
 
 
 def search_tau(cal, args):
-    """Seleziona il massimo tau su `cal` (val) che rispetta il budget di aumento di unmet."""
+    """Largest tau on `cal` (val) whose unmet increase stays within the budget (--max_unmet_increase)."""
     qs = np.quantile(cal["pred"], np.linspace(0, 0.97, args.n_tau))
     curve = []
     for tau in np.concatenate([[-np.inf], np.unique(qs[1:])]):
@@ -101,14 +104,14 @@ def search_tau(cal, args):
                       "busy_pairs_%": float(100 * busy.mean()),
                       "busy_activity_%": float(100 * cal["truth"][busy].sum() / cal["truth"].sum())})
     if not curve:
-        raise ValueError("nessun candidato tau valido")
+        raise ValueError("no valid candidate tau")
     base = curve[0]["unmet_%"]
     ok = [r for r in curve if r["unmet_%"] <= base + args.max_unmet_increase]
     return curve, max(ok, key=lambda r: r["tau"])
 
 
 # ----------------------------------------------------------------------
-# Valutazione, report e grafici
+# Evaluation, report and figures
 # ----------------------------------------------------------------------
 def evaluate(ev, busy, est, args, tier, tier_mean, tier_names):
     truth = ev["truth"]
@@ -135,13 +138,13 @@ def print_report(res, info, per_cell, tau, args, busy, alphas):
     print(f"\ntau = {tau:.1f} a.u. | busy pairs {100 * busy.mean():.1f}% | "
           f"iso alpha: overprov {alphas[0]:.3f}, unmet {alphas[1]:.3f}")
 
-    print("\n== 1) GLOBALE, TUTTE LE CELLE ==")
+    print("\n== 1) GLOBAL, ALL CELLS ==")
     print(f"{'approach':38s} | " + " | ".join(f"{(w if p == 'window' else p):^24s}" for p in mc.PERIODS))
     print(f"{'':38s} | " + " | ".join(f"{'cover':>6s} {'unmet%':>8s} {'over%':>8s}" for _ in mc.PERIODS))
     for n in APPROACHES:
         print(f"{n:38s} | " + " | ".join(mc.fmt(glob[n][p]) for p in mc.PERIODS))
 
-    print("\n== 2) PER TIER STATICO, all hours: unmet% / over% ==")
+    print("\n== 2) PER STATIC TIER, all hours: unmet% / over% ==")
     print(f"{'tier':14s} {'cells':>5s} {'mean':>6s} {'act%':>5s} {'busy%':>5s} | "
           + " | ".join(f"{SHORT[n]:^11s}" for n in APPROACHES))
     for name, t in info["tier"].items():
@@ -149,7 +152,7 @@ def print_report(res, info, per_cell, tau, args, busy, alphas):
               f"{t['busy_pairs_%']:5.1f} | "
               + " | ".join(uo(res["tier"][name][n]["all hours"]) for n in APPROACHES))
 
-    print("\n== 3) DISTRIBUZIONE PER CELLA ==")
+    print("\n== 3) PER-CELL DISTRIBUTION ==")
     print(f"{'approach':38s} {'unmet med':>9s} {'p90':>7s} {'p99':>7s} {'max':>7s} | "
           f"{'cov med':>7s} {'p10':>6s} {'min':>6s}")
     for n in APPROACHES:
@@ -159,7 +162,7 @@ def print_report(res, info, per_cell, tau, args, busy, alphas):
 
 
 def figure_threshold(curve, tau, args, path):
-    """Mostra su val l'andamento di overprov, unmet e quota busy al variare di tau."""
+    """Over-provisioning, unmet and busy share on val as a function of tau."""
     t = np.array([r["tau"] for r in curve[1:]])
     fig, axes = plt.subplots(1, 3, figsize=(18, 5))
     for ax, key, lab in zip(axes[:2], ("overprov_%", "unmet_%"), ("over-provisioning [%]", "unmet [%]")):
@@ -215,7 +218,7 @@ def run_one(cal, ev, args, cols):
 def main():
     args = parse_all()
     if not (0 < args.day_eps < 1 and 0 < args.night_eps < 1):
-        raise SystemExit("--day_eps e --night_eps devono essere in (0, 1)")
+        raise SystemExit("--day_eps and --night_eps must be in (0, 1)")
     os.makedirs(args.out_dir, exist_ok=True)
     rows = []
     for h in args.horizons:

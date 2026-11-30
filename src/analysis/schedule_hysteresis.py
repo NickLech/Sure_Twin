@@ -12,7 +12,7 @@ simply having no smoothing.
 The "oracle" (y < theta, instantaneous) is NOT an upper bound for kappa > 0: it follows the noise and
 switches a lot. It is drawn as a reference only and labelled so.
 
-Saved in --out_dir (default results/costs):
+Saved in --out_dir (default results/costs/hysteresis):
     hysteresis_h<min>.png   rows = dwell n, columns = theta, one kappa (--kappa)
     hysteresis.csv          every (horizon, kappa, dwell, theta, approach, eps)
 
@@ -129,7 +129,7 @@ def figure(rows, args, own, xkey, xlabel, path):
 
 def main():
     own = own_args()
-    args = scost.parse_all()
+    args = scost.parse_all(out_dir="results/costs/hysteresis")
     if own.kappa not in own.kappas:
         own.kappas.append(own.kappa)
     xkey, xlabel = (("unmet_%", "unmet activity [% of total y]") if own.x == "unmet"
