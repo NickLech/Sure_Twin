@@ -1,4 +1,4 @@
-# Results analysis (run of 14 Nov 2026)
+# Results analysis (run of 14 Nov 2026; sections 8-9 updated 27-28 Nov 2026)
  
 What the numbers printed by `analyse_result.py`, `plot_signed_error.py` and `conformal_eval.py` show, and what they do and do not prove.
  
@@ -111,21 +111,25 @@ Not supported (limits)
 - **Dependence.** Neighbouring windows and cells are strongly correlated, so the effective sample size is much smaller than the 709 x 2500 values; the finite-sample conformal guarantee assumes exchangeability, which does not hold exactly for time series. The 99% results in particular rely on few independent tail events.
 - **Marginal, not per-cell.** Coverage is computed over all cells and windows together (with checks per level, hour and day). Coverage of an individual cell was not examined.
 - **Distribution shift.** Here val is harder than test, which favours safety. If the shift went the other way (test harder than val), coverage would fall below target.
-- **No energy metric yet.** The margin is a proxy expressed in activity units [a.u.], not in energy; converting it requires a traffic-to-power model. The actual sleep-mode decision rule (threshold on the bound) was not simulated beyond the unmet / over-provisioning percentages of section 8.
+- **No energy metric yet.** The margin is a proxy expressed in activity units [a.u.], not in energy; converting it requires a traffic-to-power model. The sleep-mode decision rule (threshold on the bound) is simulated in section 9, but with an assumed threshold and wake-up cost, and its output is a sleep rate, not energy.
+- **Configuration chosen on the test set.** Horizon and window of the schedule (section 8) and the λ sweep were compared on the test set. The margins are calibrated on val, but the selection is not; the differences between windows are tiny, so the choice is unlikely to change, but the test numbers of the chosen configuration are slightly optimistic.
 ---
  
 ## 7. Suggested next steps
  
 1. Stress-test anomalous days: modify one test day (burst, noise, flat, time shift), evaluate the existing checkpoints on it and compare per-day coverage against the table of section 5.
 2. Look at coverage per cell (or per group of cells) to check that no group is systematically under-covered.
-3. Turn the margin into an energy-versus-violation curve: the schedule (section 8) gives unmet and over-provisioning percentages; a traffic-to-power model is still needed to express them in energy.
-4. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift.
+3. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 gives sleep rates; a traffic-to-power model is still needed to turn them into energy.
+4. Repeat the choice of horizon and window on val (or on a part of it) and use the test only for the final check.
+5. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift.
+
+An up-to-date list of open problems and next steps is in [`Current_Status.md`](../Current_Status.md).
 
 ---
 
 ## 8. Time-of-day schedule (final configuration)
 
-Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/README.md`](../final_metrics/README.md) and `final_metrics/schedule_final_metrics_all.csv`.
+Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/schedule_fm_horizon_windows/README.md`](../final_metrics/schedule_fm_horizon_windows/README.md) and `final_metrics/schedule_fm_horizon_windows/schedule_final_metrics_all.csv` (the CSV directly in `final_metrics/` holds only 10 min, window 9-18, together with the λ sweep).
 
 Two metrics, both dimensionless percentages of the total activity on the test set:
 - **unmet** = sum(max(true - bound, 0)) / sum(true): activity not covered (lower = safer);
@@ -139,3 +143,28 @@ Chosen configuration, horizon 10 min, window 9-18 h, scheduled and calibrated pe
 | other hours | 2.62 | 9.08 |
 
 Differences between the three windows are small (at most 0.55 percentage points in over-provisioning and 0.03 in unmet at 10 min), so the choice of the window is a marginal optimization; shorter horizons are clearly better. Note that the "window" and "other hours" metrics are computed on different sets of hours for each window, so the comparison between windows is not strictly like-for-like. These percentages are expressed in activity units, not in energy.
+
+Refinements of the margin (busy gate, finer bins on the busiest decile) were tested and not adopted: see [`discarded/README.md`](../discarded/README.md).
+
+---
+
+## 9. Sleep costs (run of 28 Nov 2026)
+
+`src/analysis/schedule_costs.py`, `schedule_net_savings.py`, `schedule_hysteresis.py`; outputs in `results/costs/`. A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
+
+| Estimate | sleep % | unmet % | wake-ups per cell and day | net sleep %, κ = 6 |
+|---|---|---|---|---|
+| oracle (true y) | 51.5 | 0 | 1.99 | 43.2 |
+| STID point | 51.6 | 0.07 | 0.78 | 48.3 |
+| STID + level margin | 47.8 | 0.02 | 0.79 | 44.5 |
+| last value point | 51.5 | 0.08 | 1.99 | 43.2 |
+| seasonal naive point | 50.6 | 0.17 | 1.97 | 42.4 |
+
+What it shows
+- With a threshold rule the unmet traffic is already small without a margin (0.07% of total activity). The level margin cuts it to 0.02% at the price of about 4 points of sleep: the margin is a QoS insurance whose value depends on the (unknown) cost of unmet traffic.
+- STID switches about 2.5 times less than the naive predictors, so it gives the highest net sleep once a wake-up has a cost. With the same minimum dwell time for every predictor (dwell 3 steps) STID point still leads (48.7 against 45.5 for last value).
+- The oracle is not an upper bound on net sleep when κ > 0: it follows every fluctuation and wakes up often.
+- Sleep and risk are concentrated in medium-traffic cells (deciles 3-5 of the cell mean activity).
+- At 30 min the results are the same within about 0.5 points.
+
+Limits: θ, κ and the neighbour-absorption assumption are hypotheses; sleep % is a proxy, not energy. Decision-margin conformal and conformal risk control were tested on top of this layer and gave no meaningful gain (see [`discarded/README.md`](../discarded/README.md)).

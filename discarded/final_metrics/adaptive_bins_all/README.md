@@ -7,28 +7,28 @@ J = λ · unmet + (1 − λ) · over-provisioning, with λ = 1 − ε in each ba
 
 ## How these results were produced
 
-Three runs of `src/analysis/schedule_adaptive_bins.py`, one per window (the script takes one window per run), each on the 3 horizons (10, 20, 30 min), with 200 bootstrap iterations (resampling days) for the confidence intervals:
+Three runs of `discarded/src/schedule_adaptive_bins.py` (at the time of the runs it was in `src/analysis/`), one per window (the script takes one window per run), each on the 3 horizons (10, 20, 30 min), with 200 bootstrap iterations (resampling days) for the confidence intervals. From the repository root:
 
 ```bash
 for W in "9 18" "9 19" "8 21"; do
   set -- $W
-  nohup python src/analysis/schedule_adaptive_bins.py --horizons 1 2 3 \
+  nohup python discarded/src/schedule_adaptive_bins.py --horizons 1 2 3 \
       --day_start $1 --day_end $2 \
       --n_bins_list 40 --top_splits 2 4 8 \
       --bootstrap_iters 200 \
-      --out_dir final_metrics/adaptive_bins_all/w$1-$2 \
+      --out_dir discarded/final_metrics/adaptive_bins_all/w$1-$2 \
       --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*" \
-      > log_bins_w$1-$2.txt 2>&1 &
+      > discarded/results/logs/adaptive_bins_w$1-$2_<date>.txt 2>&1 &
 done
 ```
 
-The console logs are in `results/logs/adaptive_bins_w<window>_2026-11-27.txt`. Per window, `final_metrics/adaptive_bins_all/w<window>/` has `adaptive_bins_metrics.csv` (all variants, global / per cell tier / per dynamic state) and the frontier and gain figures. The tables below are built from the CSVs with:
+The console logs are in `discarded/results/logs/adaptive_bins_w<window>_2026-11-27.txt`. Per window, `discarded/final_metrics/adaptive_bins_all/w<window>/` has `adaptive_bins_metrics.csv` (all variants, global / per cell tier / per dynamic state) and the frontier and gain figures. The tables below are built from the CSVs with:
 
 ```bash
-python src/analysis/make_bins_table.py "final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
+python discarded/src/make_bins_table.py "discarded/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
 ```
 
-The script prints Table 1 and Table 2 (use `--variant "40 bins"` or another variant to compare it instead); they are pasted below.
+The script prints Table 1 and Table 2 (use `--variant "40 bins"` or another variant to compare it instead); they are pasted below. Do not use `--out` on this file: it would overwrite this README.
 
 ## What is compared
 

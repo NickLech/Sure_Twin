@@ -21,7 +21,7 @@ For training spatio-temporal models (BasicTS), `src/data/convert_milan_to_basict
 | **Long (`milan_raw.csv`)** | Columns: `time`, `cell_id`, `y` | One row per (timestamp, cell) pair. Suitable for storage, not for model inputs. |
 | **Wide (`*_data.npy`)** | Shape `[T, N]` | Each row holds the activity of all 2500 cells at the same timestamp. |
 
-The converter also saves `datasets/MILAN/cell_ids.npy`: the `cell_id` of each column, needed by `--exclude` in the analysis scripts.
+The converter also saves `datasets/MILAN/cell_ids.npy`: the `cell_id` of each column, needed by `--exclude` in the analysis scripts. This file is **not** in the current copy of `datasets/MILAN`: without it `--exclude` reads the ids from `milan_raw.csv`, so one of the two must be available (the error message prints a one-line command that creates `cell_ids.npy` from the CSV).
 
 ## Temporal features (`*_timestamps.npy`)
 
