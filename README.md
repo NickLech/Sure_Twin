@@ -10,7 +10,7 @@ Goal: forecast mobile-network activity per cell and build a **calibrated upper b
 
 Detailed interpretation of the results: [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 Final configuration and its motivation: [`final_metrics/schedule_fm_horizon_windows/README.md`](final_metrics/schedule_fm_horizon_windows/README.md).
-Finer bins on the busiest decile (3 horizons x 3 windows): [`final_metrics/adaptive_bins_all/README.md`](final_metrics/adaptive_bins_all/README.md).
+Finer bins on the busiest decile (3 horizons x 3 windows): [`discarded/final_metrics/adaptive_bins_all/README.md`](discarded/final_metrics/adaptive_bins_all/README.md).
 
 ### Metrics and units
 
@@ -59,10 +59,8 @@ Sure_Twin/
 ├── datasets/                 MILAN, MILAN_val (+ ETTh1 as format reference)
 ├── final_metrics/            results of the schedule analyses (tables, figures, README)
 │   ├── schedule_fm_horizon_windows/   3 horizons x 3 windows: chosen configuration, README
-│   ├── adaptive_bins_all/    finer bins on the busiest decile, 3 horizons x 3 windows, README
-│   ├── busy_gate/            busy gate results
-│   └── schedule_final_metrics_lamsweep*   lambda sweep (10 min, window 9-18); adaptive_bins/ and
-│                             adaptive_bins_topsplit/ hold earlier single runs
+│   └── schedule_final_metrics_*       main comparison and lambda sweep (10 min, window 9-18)
+├── discarded/                methods tried and not adopted (code + results, see its README)
 ├── docs/
 │   ├── SETUP.md              installation
 │   ├── CLUSTER_GUIDE.md      UniTrento GPU cluster (SLURM)
@@ -70,10 +68,9 @@ Sure_Twin/
 ├── src/
 │   ├── data/                 convert_milan_to_basicts.py, make_split_view.py
 │   ├── training/             train_STID.py, eval_split.py
-│   ├── analysis/             analyse_result.py, conformal_eval.py, metrics_common.py,
-│   │                         schedule_conformal.py, schedule_final_metrics.py,
-│   │                         schedule_busy_gate.py, schedule_adaptive_bins.py,
-│   │                         make_bins_table.py
+│   ├── analysis/             analyse_result.py, conformal_eval.py, schedule_conformal.py,
+│   │                         schedule_final_metrics.py, costs.py, schedule_costs.py,
+│   │                         schedule_hysteresis.py, schedule_net_savings.py
 │   └── plotting/             plot_timeseries.py, plot_signed_error.py, plot_concentration.py,
 │                             plot_confident.py, busiest_levels.py
 ├── scripts/
@@ -84,6 +81,7 @@ Sure_Twin/
     ├── RESULTS_ANALYSIS.md   written interpretation of the results
     ├── logs/                 raw console output of analysis runs
     ├── tables/               machine-readable outputs (schedule_margins.json); created by schedule_conformal.py
+    ├── costs/                sleep costs: sleep_costs*.csv, sleep_frontier/, hysteresis/, net_savings/
     └── figures/
         ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
         ├── conformal/        upper-bound plots (busiest_levels, busiest_confident, confident_pred)
@@ -201,33 +199,33 @@ python src/analysis/schedule_final_metrics.py \
 ### Step 7 - Busy gate and global evaluation on all cells
 
 ```bash
-python src/analysis/schedule_busy_gate.py --horizons 1 --day_start 9 --day_end 18 \
+python discarded/src/schedule_busy_gate.py --horizons 1 --day_start 9 --day_end 18 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
 - What: the conformal margin is added only where a cell is **busy**, decided at prediction time as `prediction >= tau` (tau in [a.u.]; a cell can be busy at noon and quiet at night). Margins and deciles are calibrated only on busy calibration pairs; quiet pairs keep the point prediction (`--quiet_eps` gives them a smaller coverage target instead).
 - `tau`: `--busy_thr auto` (default) picks on **val** the largest tau such that the global unmet % grows by at most `--max_unmet_increase` pp (default 0.25) w.r.t. the ungated schedule; `--busy_thr 1000` fixes it by hand. `--spread_q 0.98` also marks as busy the pairs with a very high ensemble spread.
 - Evaluation is always on **all cells** (test): global table, breakdown by static tier of cells (train-mean activity quantiles, `--tiers`), by dynamic state (busy / quiet), and per-cell distribution of unmet %. Compared: STID point, scheduled on all cells (current), scheduled + busy gate (new).
-- Output: `final_metrics/busy_gate/` (figures `*_tiers.png`, `*_threshold.png`, `busy_gate_all.json/.csv`) and `results/tables/busy_gate_margins_h<min>.json`. Unmet % and over-provisioning % are % of the total true activity of the group they refer to (dimensionless, not energy); tau and margins in [a.u.].
-- Result: not adopted. At 10 min and window 9-18 the gate saves over-provisioning but loses coverage on the quiet pairs, and for the same unmet scaling all the margins by a constant gives less over-provisioning than the gate (14.4% against 15.7% in the window). The tables in `final_metrics/busy_gate/` show the busy / quiet breakdown.
+- Output: `discarded/final_metrics/busy_gate/` (figures `*_tiers.png`, `*_threshold.png`, `busy_gate_all.json/.csv`) and `discarded/results/tables/busy_gate_margins_h<min>.json`. Unmet % and over-provisioning % are % of the total true activity of the group they refer to (dimensionless, not energy); tau and margins in [a.u.].
+- Result: not adopted. At 10 min and window 9-18 the gate saves over-provisioning but loses coverage on the quiet pairs, and for the same unmet scaling all the margins by a constant gives less over-provisioning than the gate (14.4% against 15.7% in the window). The tables in `discarded/final_metrics/busy_gate/` show the busy / quiet breakdown.
 
 ### Step 8 - Finer bins on the busiest decile
 
 ```bash
 for W in "9 18" "9 19" "8 21"; do
   set -- $W
-  nohup python src/analysis/schedule_adaptive_bins.py --horizons 1 2 3 \
+  nohup python discarded/src/schedule_adaptive_bins.py --horizons 1 2 3 \
       --day_start $1 --day_end $2 \
       --n_bins_list 40 --top_splits 2 4 8 \
       --bootstrap_iters 200 \
-      --out_dir final_metrics/adaptive_bins_all/w$1-$2 \
+      --out_dir discarded/final_metrics/adaptive_bins_all/w$1-$2 \
       --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*" \
-      > results/logs/adaptive_bins_w$1-$2_<date>.txt 2>&1 &
+      > discarded/results/logs/adaptive_bins_w$1-$2_<date>.txt 2>&1 &
 done
-python src/analysis/make_bins_table.py "final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
+python discarded/src/make_bins_table.py "discarded/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
 ```
 - What: the margin is calibrated per period and per bin of the forecast level (the proposal uses 10 bins of the same size). `--top_splits K` keeps the first 9 deciles and splits the busiest one into K sub-bins (9 + K bins); `--n_bins_list N` uses N bins of the same size, as a reference. The script takes one window per run, so there is one run per window, each on the horizons given.
 - Compared: STID point, the base schedule and each variant. Each variant is also compared with the base whose margins are scaled by a constant `alpha`, chosen to match the variant on over-provisioning or on unmet; the 95% intervals come from a block bootstrap on days (`--bootstrap_iters`, 0 disables it and makes the run much faster).
-- Output: per window, `final_metrics/adaptive_bins_all/w<window>/` with `adaptive_bins_metrics.csv` (global, per cell tier and per busy / quiet state; includes `cost_J`) and the frontier and gain figures. `make_bins_table.py` prints the comparison tables (J per band, gain against the scaled-margin frontier) used in `final_metrics/adaptive_bins_all/README.md`.
+- Output: per window, `discarded/final_metrics/adaptive_bins_all/w<window>/` with `adaptive_bins_metrics.csv` (global, per cell tier and per busy / quiet state; includes `cost_J`) and the frontier and gain figures. `make_bins_table.py` prints the comparison tables (J per band, gain against the scaled-margin frontier) used in `discarded/final_metrics/adaptive_bins_all/README.md`.
 - Result: about -2% of J in the window and less than -0.5% outside it in all 9 combinations (95% interval excludes 0 every time); `deciles+top8` (17 bins) matches 40 equal bins. The gain is small, so the base schedule stays the proposal.
 
 ### Optional plots
@@ -251,9 +249,9 @@ python src/plotting/plot_concentration.py
 | `busiest_levels.py` | `results/figures/conformal/busiest_levels.png` |
 | `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png`; margin tables in `results/tables/schedule_margins.json` |
 | `schedule_final_metrics.py` | `final_metrics/` (with `--lam_sweep`: also `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png`) |
-| `schedule_busy_gate.py` | `final_metrics/busy_gate/`, `results/tables/busy_gate_margins_h<min>.json` |
-| `schedule_adaptive_bins.py` | `final_metrics/adaptive_bins_all/w<window>/` (`adaptive_bins_metrics.csv`, frontier and gain figures) |
-| `make_bins_table.py` | tables printed to the console (copied into `final_metrics/adaptive_bins_all/README.md`) |
+| `schedule_busy_gate.py` | `discarded/final_metrics/busy_gate/`, `discarded/results/tables/busy_gate_margins_h<min>.json` |
+| `schedule_adaptive_bins.py` | `discarded/final_metrics/adaptive_bins_all/w<window>/` (`adaptive_bins_metrics.csv`, frontier and gain figures) |
+| `make_bins_table.py` | tables printed to the console (copied into `discarded/final_metrics/adaptive_bins_all/README.md`) |
 | `plot_concentration.py` | `results/figures/data/concentration.png` |
 
 Save the console output of an analysis run under `results/logs/` (for example `python ... | tee results/logs/analysis_<date>.txt`).
@@ -311,7 +309,7 @@ Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 - Below `lam` about 0.66 the point forecast without margins is the cheapest: margins are worth it only if unmet costs more than about twice the waste.
 - Caveat: `lam = 1 - eps` is the loss the schedule is designed to minimise, so this is a consistency check, not an independent validation.
 
-**Finer bins on the busiest decile** (3 horizons x 3 windows; `final_metrics/adaptive_bins_all/README.md`): small, consistent gain (about -2% of J in the window), not adopted as the proposal.
+**Finer bins on the busiest decile** (3 horizons x 3 windows; `discarded/final_metrics/adaptive_bins_all/README.md`): small, consistent gain (about -2% of J in the window), not adopted as the proposal.
 
 ---
 
@@ -324,4 +322,4 @@ Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 | [`docs/DATA_NOTES.md`](docs/DATA_NOTES.md) | Meaning of the variable, data format, checks and decisions |
 | [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md) | Interpretation of accuracy and conformal results |
 | [`final_metrics/schedule_fm_horizon_windows/README.md`](final_metrics/schedule_fm_horizon_windows/README.md) | Choice of horizon and window for the schedule (with weighted cost J) |
-| [`final_metrics/adaptive_bins_all/README.md`](final_metrics/adaptive_bins_all/README.md) | Finer bins on the busiest decile: all horizons and windows, how they were produced |
+| [`discarded/final_metrics/adaptive_bins_all/README.md`](discarded/final_metrics/adaptive_bins_all/README.md) | Finer bins on the busiest decile: all horizons and windows, how they were produced |

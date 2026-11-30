@@ -14,7 +14,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-import analysis.discarded.metrics_common as mc
+import metrics_common as mc
+import sys
+# the scripts of src/analysis (schedule_conformal, costs, ...) are imported by bare name
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 import schedule_conformal as sc
 from conformal_eval import N_BINS, conf_q
 
@@ -30,7 +33,7 @@ MIN_GROUP = 200
 # ----------------------------------------------------------------------
 def parse_all(argv=None):
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default="final_metrics/busy_gate")
+    ap.add_argument("--out_dir", default="discarded/final_metrics/busy_gate")
     ap.add_argument("--horizons", type=int, nargs="*", default=[1, 2, 3])
     ap.add_argument("--busy_thr", default="auto",
                     help="'auto' per scegliere tau su val entro --max_unmet_increase, oppure soglia numerica [a.u.]")

@@ -15,6 +15,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+import os
+import sys
+
+# the scripts of src/analysis (schedule_conformal, costs, ...) are imported by bare name
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 import schedule_conformal as sc
 from analyse_result import kept_columns, load_series
 

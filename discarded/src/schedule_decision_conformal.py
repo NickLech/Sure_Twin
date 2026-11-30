@@ -34,7 +34,7 @@ and printed: net sleep at eps_ref, and the mean gain of the decision margin over
 unmet traffic (over the x range where both curves exist).
 
 Usage (from the repository root; other options as in schedule_costs.py):
-    python src/analysis/schedule_decision_conformal.py --horizons 1 3 --kappas 3 6 12 --kappa 6 \
+    python discarded/src/schedule_decision_conformal.py --horizons 1 3 --kappas 3 6 12 --kappa 6 \
         --dwell 1 3 6 --n_bins 10 \
         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 Needs schedule_hysteresis.py, schedule_costs.py, schedule_conformal.py, costs.py (same folder).
@@ -49,12 +49,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+# the scripts of src/analysis (schedule_conformal, costs, ...) are imported by bare name
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 import costs
 import schedule_conformal as sc
 import schedule_costs as scost
 from analyse_result import STEPS_PER_DAY
 from conformal_eval import conf_q
-from analysis.discarded_cost.schedule_hysteresis import ORACLE_LABEL, hysteresis
+from schedule_hysteresis import ORACLE_LABEL, hysteresis
 
 DEC = "STID + decision margin"
 KEEP = {scost.point("STID"), scost.level("STID"), scost.point("last value"), scost.ORACLE}

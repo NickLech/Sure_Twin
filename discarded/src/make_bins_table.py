@@ -9,7 +9,7 @@ Markdown file with two tables, the base schedule (10 deciles) against one varian
            with the 95% bootstrap interval (a gain is real when the interval does not contain 0)
 
 Usage (from the repo root):
-  python make_bins_table.py "final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" \
+  python discarded/src/make_bins_table.py "final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" \
       --variant deciles+top8 --out final_metrics/adaptive_bins_all/README.md
 
 Read-only on the inputs; nothing else is touched.
