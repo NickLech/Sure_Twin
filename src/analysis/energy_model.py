@@ -1,8 +1,18 @@
 """
 Energy model of a cell that can be asleep, partially shut down or fully on (numpy only, no data loading).
 
-Each cell is modelled as one macro base station with N_TRX transceiver chains and the linear power model of
-the EARTH project (Auer et al., deliverable D2.3, eq. 4-3 and table 8, macro row):
+The power of a cell follows the shape agreed with the project supervisor: a STEP plus a SEGMENT that grows up to
+the maximum (EARTH linear model). Two cases:
+  - realistic (default, EARTH values): an active chain draws a fixed part P0 plus a part proportional to its load;
+    a sleeping chain draws P_sleep;
+  - ideal (`Power.ideal()`): power proportional to the load from the origin (P0 = 0, P_sleep = 0), the limit in which
+    shutting down chains brings nothing beyond load following.
+Only two ratios matter, the fixed share P0 / (P0 + dp P_max) and the sleep share P_sleep / (P0 + dp P_max)
+(EARTH: 0.58 and 0.33; Golard et al. 2024, measured on 2023 equipment: about 0.46 and 0.23, see docs/LITERATURE.md);
+`energy_eval.py --sensitivity` also runs a variant with the Golard-like ratios.
+
+Each cell is modelled as one macro base station with N_TRX transceiver chains. EARTH (Auer et al., deliverable
+D2.3, eq. 4-3 and table 8, macro row):
 
     active chain   P = P0 + dp * P_max * rho                    rho = load of the chain, in [0, 1]
     sleeping chain P = P_sleep
@@ -19,11 +29,12 @@ Global on/off is the case with levels (0, N_TRX); partial shutdown has intermedi
 
     unmet  = max(y - cap_k, 0)             traffic that the level cannot serve
     energy = power * step_h                [Wh] per cell and step
-    switching: every increase of the level costs kappa_wh * (k_new - k_old) / N_TRX [Wh] (DeepBSC uses 100 Wh
-    for a sleep -> active transition); decreases are free; a wake-up is instantaneous.
+    switching: every increase of the level costs kappa_wh * (k_new - k_old) / N_TRX [Wh] (kappa_wh is NOT
+    measured: the default 100 Wh is a placeholder, about 5-9 min of full power; DeepBSC does not give a value in Wh
+    either, only a switching-cost penalty factor); decreases are free; a wake-up is instantaneous.
 
 Assumptions that are NOT in the data and must be stated whenever results are shown:
-  - a cell is one macro site (EARTH values), whatever its traffic;
+  - a cell is one macro cell with the parameters of the chosen power model, whatever its traffic;
   - cap_full and theta of each cell (the mapping from activity to load) are parameters, not measurements.
 
 Cost used to compare policies (percentages, like the weighted cost J of schedule_final_metrics.py):
@@ -48,6 +59,24 @@ class Power:
     p_sleep: float = 75.0      # W, supply power of a sleeping chain
     step_h: float = 10 / 60    # hours per time step
 
+    def watts(self, k, rho):
+        """Supply power [W] with k active chains at load rho (0 chains: all asleep). rho may be an array."""
+        return k * (self.p0 + self.dp * self.p_max * rho) + (self.n_trx - k) * self.p_sleep
+
+    @classmethod
+    def ideal(cls, **kw):
+        """Power proportional to the load from the origin (no fixed part, nothing drawn when asleep)."""
+        return cls(p0=0.0, p_sleep=0.0, **kw)
+
+
+def describe(power, kappa_wh):
+    """One-line sanity summary of a power model: full load, no load, asleep, and kappa as minutes of full power."""
+    full, idle, sleep = (float(power.watts(power.n_trx, 1.0)), float(power.watts(power.n_trx, 0.0)),
+                         float(power.watts(0, 0.0)))
+    return (f"{type(power).__name__}: cell at full load {full:.0f} W, at no load {idle:.0f} W ({100 * idle / full:.0f}%), "
+            f"asleep {sleep:.0f} W ({100 * sleep / full:.0f}%); kappa {kappa_wh:g} Wh = {60 * kappa_wh / full:.1f} min "
+            f"of full power")
+
 
 def capacities(levels, cap_full, theta, n_trx):
     """Capacity [levels, cells] in a.u.: level 0 -> theta, level k -> cap_full * k / n_trx."""
@@ -66,12 +95,8 @@ def step_costs(truth, cap, levels, power):
     unmet = np.empty_like(energy)
     for j, k in enumerate(levels):
         unmet[:, :, j] = np.maximum(truth - cap[j], 0)
-        if k == 0:
-            energy[:, :, j] = power.n_trx * power.p_sleep * power.step_h
-        else:
-            rho = np.minimum(truth / np.maximum(cap[j], 1e-9), 1.0)
-            watts = k * (power.p0 + power.dp * power.p_max * rho) + (power.n_trx - k) * power.p_sleep
-            energy[:, :, j] = watts * power.step_h
+        rho = np.minimum(truth / np.maximum(cap[j], 1e-9), 1.0)
+        energy[:, :, j] = power.watts(k, rho) * power.step_h
     return energy, unmet
 
 

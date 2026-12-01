@@ -1,10 +1,11 @@
 """
 Energy and QoS of simple decision rules against the best possible one, with a power model.
 
-For every cell the decision is a LEVEL = number of active transceiver chains (see energy_model.py: EARTH
-macro base station, 0 = asleep ... N_TRX = fully on). Two scenarios use the same cells and costs:
+For every cell the decision is a LEVEL = number of active transceiver chains (see energy_model.py: 0 = asleep ...
+N_TRX = fully on). Power: a step plus a segment growing up to the maximum (--power_model earth, the default,
+realistic) or proportional to the load from the origin (--power_model ideal). Two scenarios use the same cells and costs:
     on/off     levels (0, N_TRX)             global on/off
-    partial    levels --levels_partial       partial shutdown (default 0, 2, 4, 6)
+    partial    levels --levels_partial       partial shutdown (default 0 2 4 6)
 
 Policies (causal, per cell; estimate = what the policy believes the activity of the next step will be). They
 are listed in order of "progression": each one adds something to the previous.
@@ -29,9 +30,9 @@ ASSUMPTIONS (not measured, all are options): each cell is one macro site with th
 capacity of a fully on cell = --cap_headroom x the --cap_q quantile of its own activity on the calibration
 split; capacity of an asleep cell (traffic absorbed by neighbours) = --sleep_frac x that capacity; waking up
 costs --kappa_wh per full wake-up. Results depend on them: --sensitivity repeats the comparison varying one
-assumption at a time (sleep_frac, cap_headroom, kappa_wh) and writes energy_sensitivity.csv.
+assumption at a time (sleep_frac, cap_headroom, kappa_wh, p0, p_sleep) and writes energy_sensitivity.csv.
 
-Saved in --out_dir (default results/costs/energy):
+Saved in --out_dir (default results/costs/energy for earth, results/costs/energy_ideal for ideal):
     energy_policies.csv          every policy and parameter: energy %, unmet %, switching, coverage, J for each lam
     energy_optimal.csv           the optimum for each lam
     energy_frontier_h<min>.png   unmet % vs energy %, one panel per scenario
@@ -64,13 +65,18 @@ FAMILIES = ("point / target", "bound (level margin)")
 COLORS = {"point / target": "tab:orange", "bound (level margin)": "tab:red", "optimal (oracle)": "black"}
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("sleep_frac", 0.05), ("sleep_frac", 0.2), ("cap_headroom", 1.0), ("cap_headroom", 1.5),
-               ("kappa_wh", 0.0), ("kappa_wh", 300.0)]
+               ("kappa_wh", 0.0), ("kappa_wh", 300.0),
+               ("p0", 80.0), ("p_sleep", 52.0)]   # fixed share 0.46 / sleep share 0.23 (Golard et al. 2024) instead of 0.58 / 0.33
 
 
 def parse_all(argv=None):
     """Own options + every option of schedule_conformal.py."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default="results/costs/energy")
+    ap.add_argument("--out_dir", default=None,
+                    help="default results/costs/energy (earth) or results/costs/energy_ideal (ideal)")
+    ap.add_argument("--power_model", choices=["earth", "ideal"], default="earth",
+                    help="earth: step + segment (EARTH values, realistic); ideal: power proportional to the load from "
+                         "the origin (P0 = 0, P_sleep = 0). --n_trx, --p_max, --p0, --dp, --p_sleep set the values")
     ap.add_argument("--levels_partial", type=int, nargs="*", default=[0, 2, 4, 6],
                     help="levels (active chains) of the partial scenario; 0 and n_trx are added if missing")
     ap.add_argument("--n_trx", type=int, default=6)
@@ -98,7 +104,15 @@ def parse_all(argv=None):
     own, rest = ap.parse_known_args(argv)
     args = sc.parse_args(rest)
     vars(args).update(vars(own))
+    if args.out_dir is None:
+        args.out_dir = "results/costs/energy" if args.power_model == "earth" else "results/costs/energy_ideal"
     return args
+
+
+def make_power(args):
+    if args.power_model == "ideal":
+        return em.Power.ideal(n_trx=args.n_trx, p_max=args.p_max, dp=args.dp)
+    return em.Power(args.n_trx, args.p_max, args.p0, args.dp, args.p_sleep)
 
 
 def scenarios(args):
@@ -197,7 +211,8 @@ def cost_J(row, lam):
 
 def run(cal, ev, args):
     """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate."""
-    power = em.Power(args.n_trx, args.p_max, args.p0, args.dp, args.p_sleep)
+    power = make_power(args)
+    print(em.describe(power, args.kappa_wh))
     truth = ev["truth"]
     steps = ev["day"] * em.STEPS_PER_DAY + ev["slot"]
     consec = np.diff(steps) == 1
