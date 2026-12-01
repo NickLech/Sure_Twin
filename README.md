@@ -74,7 +74,7 @@ Sure_Twin/
 │   ├── training/             train_STID.py, eval_split.py
 │   ├── analysis/             analyse_result.py, conformal_eval.py, schedule_conformal.py,
 │   │                         schedule_final_metrics.py, costs.py, schedule_costs.py,
-│   │                         schedule_hysteresis.py, schedule_select_val.py, energy_model.py, energy_eval.py, cell_diagnosis.py, cell_margin_eval.py
+│   │                         schedule_hysteresis.py, schedule_select_val.py, energy_model.py, energy_eval.py, cell_diagnosis.py
 │   └── plotting/             plot_timeseries.py, plot_signed_error.py, plot_concentration.py,
 │                             plot_confident.py, busiest_levels.py
 ├── scripts/
@@ -249,11 +249,6 @@ Status: run on 2 Dec 2026 (horizon 10 min, adopted policies only: always on, uti
   python src/analysis/cell_diagnosis.py --horizon 1 --eps 0.05 --grid_side 50 \
       --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
   ```
-- `cell_margin_eval.py` (experiment, not yet run on the real data): candidate fixes for the 68 cells that the adopted margin under-covers. Val is cut in two halves in time: the first gives per-cell parameters, the second the conformal quantiles per level decile. Methods: the adopted margin, the same calibrated on the second half only (control), a margin scaled by the error of the cell (`cell-scaled`), a per-cell bias correction (`bias-corrected`) and both (`scaled+bias`), each without and with shrinkage `--shrink` of the parameters towards the activity decile. It reports the per-cell coverage (worst cell, percentiles, cells more than 5 and 10 points below the target, the coverage of the 68 cells themselves, the mean margin) and the energy and unmet traffic of every method in the energy model, and the distribution of the per-cell coverage as a figure. Output: `results/costs/cell_margin/`.
-  ```bash
-  python src/analysis/cell_margin_eval.py --horizon 1 \
-      --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-  ```
 - Grids: `--tau_grid` goes from 0.2 to 1.5 and `--eps_grid` from 0.002 to 0.9 (the first run stopped at tau 1.0 and eps 0.5 / 0.01, where the best parameter of several rows was).
 - Checked only on synthetic data: the dynamic programming matches a brute-force search and is never worse than any other policy (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
 
@@ -285,7 +280,6 @@ python src/plotting/plot_concentration.py
 | `schedule_final_metrics.py --day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5 --out_dir results/final_metrics/baseline_5050_h10_w9-18` | 50/50 baseline: that folder |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
-| `cell_margin_eval.py` | `results/costs/cell_margin/` (`cell_margin_coverage.csv`, `cell_margin_energy.csv`, `cell_margin_cdf_h<min>.png`); not yet run on the real data |
 | `cell_diagnosis.py` | `results/costs/energy/cell_diagnosis_h<min>.csv`, `cell_diagnosis_h<min>.png` (run 2 Dec 2026; the files of 1 Dec 2026, which also had the discarded relative margin, are in `discarded/results/costs/relative_margin/`; results in section 10.1 of `results/RESULTS_ANALYSIS.md`) |
 | `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`, `energy_cell_coverage.csv`, `energy_sensitivity.csv`); run 1 Dec 2026 |
 | `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
