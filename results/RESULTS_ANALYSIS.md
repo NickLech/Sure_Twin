@@ -197,6 +197,8 @@ Limits: θ, κ and the neighbour-absorption assumption are hypotheses; sleep % i
 
 **Model.** Each cell is one macro base station with the EARTH linear power model (Auer et al., D2.3, table 8: 6 chains, `P0` 130 W, `dp` 4.7, `P_max` 20 W, `P_sleep` 75 W). A decision is a level = number of active chains. Scenarios: on/off (levels 0 and 6) and partial shutdown (0, 2, 4, 6). Cost `J = lam * unmet % + (1 - lam) * energy %`, energy relative to always on, switching included (100 Wh per full wake-up). The reference is the **optimum knowing the true activity** (dynamic programming); the best parameter of each policy at each `lam` is chosen with hindsight on the test set.
 
+**Power model.** The shape is the one agreed with the supervisor: a step plus a segment growing up to the maximum (EARTH); `--power_model ideal` is the limit case with power proportional to the load from the origin. The model is reduced to two ratios, the fixed share (EARTH 0.58) and the sleep share (0.33); Golard et al. (IEEE 2024, 2023 equipment) give about 0.46 and 0.23, run as sensitivity variants (`--p0 80`, `--p_sleep 52`; code added, **not run yet**). The wake-up cost of 100 Wh is a placeholder, not a value taken from DeepBSC (whose cost is a penalty factor): about 4.5 min of full power. The numbers below are those of the base EARTH run.
+
 **Assumptions that are not in the data:** a cell is a macro site; capacity of a fully on cell = 1.2 x the maximum of its activity on val; capacity of an asleep cell (traffic absorbed by the neighbours) = 10% of it; the neighbours are not charged for the extra load; wake-up is instantaneous.
 
 Partial shutdown, `lam` = 0.95 (best parameter of each policy):
