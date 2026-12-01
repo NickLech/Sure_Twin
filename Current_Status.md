@@ -1,4 +1,4 @@
-# Current status (30 Nov 2026, branch `restructure`)
+# Current status (1 Dec 2026, branch `restructure`)
 
 Short summary of where the project stands. Details: [`README.md`](README.md), [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md), [`discarded/README.md`](discarded/README.md).
 
@@ -36,7 +36,7 @@ In almost every case the extra complexity gave a negligible gain.
 **Method**
 - **Selection.** Horizon and window were first compared on test; the choice was then redone on val only (3 contiguous folds of about 1.6 days, margins calibrated on the other folds with a 24 h gap) and gave the same result, so the reported test numbers are not biased by it. Limits: with 3 short folds the window is not distinguishable from noise (9-19 and 8-21 are slightly cheaper in one fold); the λ sweep is descriptive, computed on test, and not used to choose.
 - **Short test, dependent data.** About 4.9 days (Tue-Sat), no holidays or events; windows and cells are strongly correlated, so the conformal guarantee is only approximate and the 99% results rest on few tail events.
-- **Marginal coverage only.** Checked per level, hour and day, never per cell.
+- **Marginal coverage only.** Checked per level, hour and day, not systematically per cell. The few cells plotted show under-coverage on the busiest ones: the 5 busiest cells cover 0.57-0.76 in 9-18 h against a 0.90 target (`schedule_busiest.png`), and 0.60-0.89 against nominal 70-95% (`busiest_levels.png`); the quietest cell is over-covered (0.997). The top level decile groups cells of very different activity, and the busiest cells are the most critical for QoS. Not quantified over all cells.
 - **No energy.** Sleep %, unmet and over-provisioning are proxies; theta, kappa and the neighbour-absorption assumption are not measured.
 - **Default λ in the window.** At λ = 0.90 fixed 90% is marginally cheaper than the schedule in the window (J 2.614 vs 2.618); the schedule wins there only from λ ≈ 0.92.
 
@@ -50,7 +50,10 @@ Fixed on 30 Nov 2026: all outputs now live under `results/` (and `discarded/resu
 
 ## 4. Possible next steps
 
-1. **Robustness:** stress test on modified days (burst, noise, time shift); coverage per cell or group of cells; check that excluding cells 858 and 808 does not change the conclusions.
-2. **Energy:** find or build a traffic-to-power model so that sleep % and margins become energy; this also fixes realistic values of theta and kappa.
-3. **Decide the operating point:** with an energy model, choose λ (or eps per band) from the real cost of unmet traffic against wasted capacity, and decide whether the margin is needed for the sleep decision at all (it costs about 4 points of sleep for 0.05 points of unmet).
-4. **Later:** more data (holidays, events) and online recalibration against drift.
+Ordinary days are assumed, so the stress test on modified days (burst, noise, time shift) is not planned.
+
+1. **Energy:** find or build a traffic-to-power model, with partial shutdown levels (capacity levels instead of a binary sleep), so that sleep % and margins become energy; this also fixes realistic values of λ, theta and kappa. Start with a literature search on power models and partial sleep.
+2. **Integrate the costs:** one cost combining the weighted cost J (unmet, over-provisioning) and the sleep-cost layer (power per level, switching cost kappa, unmet weight).
+3. **Decide the operating point:** with an energy model, choose λ (or eps per band) from the real cost of unmet traffic against wasted capacity, and decide whether the margin is needed for the sleep decision at all (it costs about 4 points of sleep for 0.05 points of unmet; at λ = 0.5 it is not needed).
+4. **Coverage per cell, over all cells:** the system has to work for every cell, so measure the coverage of each of the 2500 cells (distribution, worst cells, groups by activity level) and decide whether it needs a fix. The busiest cells are the visible case (0.57-0.76 against 0.90), but the quietest are over-covered, so the check is on the whole range. Related methods already tested and discarded on other criteria: finer bins on the busiest decile, busy gate.
+5. **Later:** more data (holidays, events) and online recalibration against drift.

@@ -109,7 +109,7 @@ Supported
 Not supported (limits)
 - **Short test.** Only about 5 days, one partial weekend day, no holidays or events. Coverage on rare or anomalous days is not tested; a stress test with synthetic modified days (bursts, noise, time shift) is not part of the current repository.
 - **Dependence.** Neighbouring windows and cells are strongly correlated, so the effective sample size is much smaller than the 709 x 2500 values; the finite-sample conformal guarantee assumes exchangeability, which does not hold exactly for time series. The 99% results in particular rely on few independent tail events.
-- **Marginal, not per-cell.** Coverage is computed over all cells and windows together (with checks per level, hour and day). Coverage of an individual cell was not examined.
+- **Marginal, not per-cell.** Coverage is computed over all cells and windows together (with checks per level, hour and day). Individual cells were looked at only in the plots of a few cells, and they show the limit: the busiest cells are under-covered (cell coverage 0.66 - 0.89 against nominal 70 - 95% in `busiest_levels.png`; 0.787 against 85% for the busiest cell in `confident_pred.png`; 0.57 - 0.76 against 0.90 in 9-18 h in `schedule_busiest.png`), while the quietest cell is over-covered (0.997). Coverage over all the cells was not measured.
 - **Distribution shift.** Here val is harder than test, which favours safety. If the shift went the other way (test harder than val), coverage would fall below target.
 - **No energy metric yet.** The margin is a proxy expressed in activity units [a.u.], not in energy; converting it requires a traffic-to-power model. The sleep-mode decision rule (threshold on the bound) is simulated in section 9, but with an assumed threshold and wake-up cost, and its output is a sleep rate, not energy.
 - **Configuration chosen on the test set (checked).** Horizon and window of the schedule (section 8) were first compared on the test set. The choice was then redone on val only (section 8.1) and gave the same result, so the test numbers are not biased by it. The λ sweep is descriptive, computed on the test set and not used to choose.
@@ -119,7 +119,7 @@ Not supported (limits)
  
 1. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 gives sleep rates; a traffic-to-power model (with partial shutdown levels) is still needed to turn them into energy and to fix λ (section 8.2).
 2. Integrate the sleep-cost layer (section 9) and the weighted cost J (section 8) in one cost.
-3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days and the coverage per cell are not planned: ordinary days are assumed.
+3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days is not planned: ordinary days are assumed. Whether to quantify and fix the coverage of the busiest cells is an open decision (see `Current_Status.md`).
 
 An up-to-date list of open problems and next steps is in [`Current_Status.md`](../Current_Status.md).
 
