@@ -92,7 +92,7 @@ Sure_Twin/
     │   └── baseline_5050_h10_w9-18/  same, eps = 0.5 and lam = 0.5 everywhere (equal weight on unmet and waste)
     ├── costs/                sleep costs
     │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
-    │   ├── energy/               power model, partial shutdown, distance from the optimum (not yet run)
+    │   ├── energy/               power model, partial shutdown, distance from the optimum (first run done)
     │   └── hysteresis/           same, with a minimum dwell time
     └── figures/
         ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
@@ -230,17 +230,20 @@ python src/analysis/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kapp
 - `schedule_hysteresis.py`: same estimates (without the constant-margin ablation), y axis = net sleep % for a wake-up cost `kappa` (in cell-steps of sleep; `kappa = 6` = one hour); a cell sleeps only after `n` consecutive steps below `theta` (`--dwell`, `n = 1` is no minimum dwell), applied to every predictor, so the comparison of wake-ups is fair. The plain sleep % (`kappa = 0`) is in `schedule_costs.py`. The earlier `schedule_net_savings.py` (the same without dwell, plus the 20 min horizon and the constant-margin ablation) was discarded: see [`discarded/README.md`](discarded/README.md).
 - Output: one folder per script under `results/costs/` (see the table below). Results: section 6c.
 
-### Step 8 - Energy model, partial shutdown and distance from the optimum (new; not yet run on the real data)
+### Step 8 - Energy model, partial shutdown and distance from the optimum (in progress)
 
 ```bash
 python src/analysis/energy_eval.py --horizon 1 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+python src/analysis/energy_eval.py --horizon 1 --sensitivity --out_dir results/costs/energy_sensitivity \
+    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
+Status: the first run (without the relative margin and the coverage columns) is in `results/costs/energy/` and `results/logs/energy_eval_h10_2026-12-01.txt`; the run with the relative margin and the sensitivity analysis has not been done yet.
 - `energy_model.py` (numpy only): each cell is one macro base station with the linear power model of the EARTH project (Auer et al., deliverable D2.3, eq. 4-3, table 8: 6 chains, `P_max` 20 W, `P0` 130 W, `dp` 4.7, `P_sleep` 75 W). A decision is a level = number of active chains (0 = asleep, 6 = fully on). Capacity of a level in a.u.; energy in Wh per step; an increase of the level costs `--kappa_wh` (DeepBSC uses 100 Wh).
-- `energy_eval.py`: compares always on, the point forecast with a utilisation target `tau` (the plain operator rule), the forecast + conformal level margin (`eps`) and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). Two scenarios: on/off (levels 0 and 6) and partial shutdown (`--levels_partial`, default 0 2 4 6). Cost `J = lam * unmet % + (1 - lam) * energy %` (energy relative to always on), with `lam` swept; the best parameter of each family is taken with hindsight on the test set (a best case, not a selection).
-- Questions it answers: how far from the optimum are the simple rules, and does the conformal margin beat the plain utilisation target at the same energy.
+- `energy_eval.py`: compares, in order of progression, always on; the point forecast with a utilisation target `tau` (the plain operator rule, no guarantee); the forecast + additive conformal level margin (`eps`, the method used so far); the forecast + **relative** conformal margin (quantile of `(y - forecast) / max(forecast, --rel_floor)` per level: same guarantee, margin proportional to the forecast); and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). It also reports the coverage of each policy (all values, 10th percentile over cells, 5 busiest cells) and the share of the achievable saving each policy obtains. Two scenarios: on/off (levels 0 and 6) and partial shutdown (`--levels_partial`, default 0 2 4 6). Cost `J = lam * unmet % + (1 - lam) * energy %` (energy relative to always on), with `lam` swept; the best parameter of each family is taken with hindsight on the test set (a best case, not a selection).
+- Questions it answers: how far from the optimum are the simple rules, whether the conformal margin beats the plain utilisation target at the same energy, whether a relative margin does better than the additive one, and whether the conclusions hold when the assumptions change (`--sensitivity` varies `--sleep_frac` 0.05 / 0.2, `--cap_headroom` 1.0 / 1.5 and `--kappa_wh` 0 / 300 one at a time, writes `energy_sensitivity.csv`).
 - **Assumptions that are not in the data** (all options, check the sensitivity): one cell = one macro site; capacity of a fully on cell = `--cap_headroom` (1.2) x the `--cap_q` (1.0) quantile of its own activity on val; capacity of an asleep cell (traffic absorbed by neighbours) = `--sleep_frac` (0.1) x that; no charge for the extra load of the neighbours; wake-up is instantaneous.
-- Output: `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`).
+- Output: `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`, and `energy_sensitivity.csv` with `--sensitivity`).
 - Checked only on synthetic data: the dynamic programming matches a brute-force search and is never worse than any other policy (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
 
 ### Discarded methods
@@ -271,7 +274,7 @@ python src/plotting/plot_concentration.py
 | `schedule_final_metrics.py --day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5 --out_dir results/final_metrics/baseline_5050_h10_w9-18` | 50/50 baseline: that folder |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
-| `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`); not yet run on the real data |
+| `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`, `energy_sensitivity.csv`); first run done, relative margin and sensitivity pending |
 | `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
 | `plot_concentration.py` | `results/figures/data/concentration.png` |
 
