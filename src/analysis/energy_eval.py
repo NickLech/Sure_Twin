@@ -33,10 +33,12 @@ CHOICES (each one follows a rule, none is tuned; the options change them):
   - levels: the cell is never switched off (partial shutdown), capacity proportional to the active chains;
   - capacity of a fully on cell = the maximum of its own activity on the calibration split (--cap_headroom 1.0 x
     the --cap_q 1.0 quantile): the cell is sized on its observed peak;
-  - wake-ups cost nothing in energy (--kappa_wh 0: no value is measured); wakeups_day reports how often the level
-    rises. --kappa_wh 100 / 300 are run as sensitivity variants;
+  - a wake-up costs the energy of the woken chains drawing FULL power for --wake_steps time steps (default 1: a whole
+    10-min step, an upper bound of the transition time, which is not measured), charged per chain: raising the level
+    by dk costs wake_steps x full power x step x dk / N_TRX. --kappa_wh overrides it; wakeups_day reports how often
+    the level rises. --wake_steps 0 (free) and 0.25 are run as sensitivity variants;
   - activity is taken as proportional to load (the dataset has nothing else) and a cell is one macro site.
---sensitivity repeats the comparison for cap_headroom 1.2 / 1.5, kappa_wh 100 / 300 and two other fixed/sleep
+--sensitivity repeats the comparison for cap_headroom 1.2 / 1.5, wake_steps 0 / 0.25 and two other fixed/sleep
 power ratios, and writes energy_sensitivity.csv. The operating point is a LIMIT ON UNMET TRAFFIC read with
 energy_budget.py, not a weight; lam only defines the optimum (it is its Lagrange multiplier).
 
@@ -73,7 +75,7 @@ FAMILIES = ("point / target", "bound (level margin)")
 COLORS = {"point / target": "tab:orange", "bound (level margin)": "tab:red", "optimal (oracle)": "black"}
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
-               ("kappa_wh", 100.0), ("kappa_wh", 300.0),
+               ("wake_steps", 0.0), ("wake_steps", 0.25),
                ("p_sleep", 52.0),                       # sleep share 0.23 instead of 0.33, fixed share unchanged
                ("p0, p_sleep", (80.0, 40.0))]           # fixed share 0.46 and sleep share 0.23 (Golard et al. 2024)
 
@@ -100,9 +102,11 @@ def parse_all(argv=None):
     ap.add_argument("--cap_q", type=float, default=1.0, help="quantile of the cell's activity (calibration split)")
     ap.add_argument("--cap_headroom", type=float, default=1.0, help="capacity of a fully on cell = headroom x quantile (1.0: sized on the observed peak)")
     ap.add_argument("--sleep_frac", type=float, default=0.0, help="capacity of an asleep cell / full capacity (only level 0)")
-    ap.add_argument("--kappa_wh", type=float, default=0.0,
-                    help="Wh per full wake-up (all chains). Default 0: no value is measured, the number of level increases "
-                         "per day (wakeups_day) is reported instead")
+    ap.add_argument("--wake_steps", type=float, default=1.0,
+                    help="wake-up cost: time steps during which the woken chains draw full power (1 = a whole step, "
+                         "an upper bound of the transition time)")
+    ap.add_argument("--kappa_wh", type=float, default=None,
+                    help="Wh per full wake-up (all chains); overrides --wake_steps")
     ap.add_argument("--eps_grid", type=float, nargs="*",
                     default=[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002],
                     help="violation rates of the conformal margins (0.5 = median; the first run stopped at 0.5 and 0.01, "
@@ -229,7 +233,9 @@ def cost_J(row, lam):
 def run(cal, ev, args):
     """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate."""
     power = make_power(args)
-    print(em.describe(power, args.kappa_wh))
+    full_w = float(power.watts(power.n_trx, 1.0))
+    kappa = args.kappa_wh if args.kappa_wh is not None else args.wake_steps * full_w * power.step_h
+    print(em.describe(power, kappa))
     truth = ev["truth"]
     steps = ev["day"] * em.STEPS_PER_DAY + ev["slot"]
     consec = np.diff(steps) == 1
@@ -242,14 +248,14 @@ def run(cal, ev, args):
     for scen, levels in scenarios(args).items():
         cap = em.capacities(levels, cap_full, theta, args.n_trx)
         energy, unmet = em.step_costs(truth, cap, levels, power)
-        ev_ = lambda idx: em.evaluate(idx, energy, unmet, truth, levels, power, args.kappa_wh, consec)
+        ev_ = lambda idx: em.evaluate(idx, energy, unmet, truth, levels, power, kappa, consec)
         pol_rows.append({"scenario": scen, "family": "always on", "param": "",
                          **ev_(np.full(truth.shape, len(levels) - 1))})
         for fam, param, est, cov in estimates:
             pol_rows.append({"scenario": scen, "family": fam, "param": param,
                              **ev_(em.choose_levels(est, cap)), **cov})
         for lam in args.lams:
-            idx = em.optimal_levels(energy, unmet, truth, levels, power, args.kappa_wh, consec, lam)
+            idx = em.optimal_levels(energy, unmet, truth, levels, power, kappa, consec, lam)
             opt_rows.append({"scenario": scen, "lam": lam, **ev_(idx)})
         print(f"[{scen}] levels {levels}: done")
     for r in pol_rows:
