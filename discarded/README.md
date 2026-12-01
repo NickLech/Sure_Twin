@@ -2,7 +2,7 @@
 
 Methods that were implemented and evaluated but are **not part of the final pipeline**, because the gain over the adopted approach is negligible or negative compared with the extra complexity. Code and results are kept together for reproducibility; the layout mirrors the main repository (`src/`, `results/final_metrics/`, `results/costs/`, `results/logs/`).
 
-The adopted approach is *scheduled, calibrated per period* (horizon 10 min, window 9-18 h, 90% coverage in the window, 75% outside, margin per predicted-level decile); see [`../results/final_metrics/horizons_windows/README.md`](../results/final_metrics/horizons_windows/README.md). The sleep-cost layer (`src/analysis/costs.py`, `schedule_costs.py`, `schedule_net_savings.py`, `schedule_hysteresis.py`) is part of the adopted pipeline and stays in `src/analysis/`.
+The adopted approach is *scheduled, calibrated per period* (horizon 10 min, window 9-18 h, 90% coverage in the window, 75% outside, margin per predicted-level decile); see [`../results/final_metrics/horizons_windows/README.md`](../results/final_metrics/horizons_windows/README.md). The sleep-cost layer (`src/analysis/costs.py`, `schedule_costs.py`, `schedule_hysteresis.py`) is part of the adopted pipeline and stays in `src/analysis/`.
 
 All paths below are relative to the repository root.
 
@@ -14,6 +14,8 @@ All paths below are relative to the repository root.
 | Decision-margin conformal (Mondrian on `theta - prediction`) | `discarded/src/schedule_decision_conformal.py` | `discarded/results/costs/decision_conformal/` | Net sleep gain over the level margin about 0.1 points (10 min, theta = median, kappa = 6, eps = 0.10); no significance test run |
 | Conformal risk control (CRC) on the sleep cost | `discarded/src/schedule_crc.py` | `discarded/results/costs/CRC/` | At equal unmet the net sleep equals the level margin; it adds a formal risk guarantee, but with a heuristic bound B and time-correlated windows. Worth reviving only if that guarantee is required |
 
+| Net savings with a wake-up cost (`schedule_net_savings.py`) | `discarded/src/schedule_net_savings.py` | `discarded/results/costs/net_savings/` | Mostly redundant: `schedule_hysteresis.py` with dwell 1 gives the same net sleep (450 rows compared, identical) for horizons 10 and 30 min and `kappa` 3, 6, 12, and also covers the dwell time. What is only here: the 20 min horizon, `kappa = 0` (the plain sleep %, also in `schedule_costs.py`) and the net sleep of the constant-margin ablation; the latter can be recomputed from `wakeups_day` and `sleep_%` in `results/costs/sleep_costs/sleep_costs.csv` (net sleep = sleep % - 100 x kappa x wake-ups per day / 144). Moved on 1 Dec 2026 (decision of the project) |
+
 `discarded/src/metrics_common.py` is the shared helper of the adaptive-bins and busy-gate scripts.
 
 Result folders:
@@ -22,6 +24,7 @@ Result folders:
 - `results/final_metrics/adaptive_bins_all/`: final run, 3 horizons x 3 windows, with its own [README](results/final_metrics/adaptive_bins_all/README.md).
 - `results/final_metrics/busy_gate/`: busy gate.
 - `results/costs/decision_conformal/`, `results/costs/CRC/`: the two sleep-decision refinements.
+- `results/costs/net_savings/`: net sleep with a wake-up cost, the earlier version of the hysteresis output.
 - `results/tables/`: margin tables (JSON) of earlier versions of the adaptive-bins and busy-gate scripts.
 - `results/logs/`: console output; `adaptive_bins_busy_gate_2026-11-26.txt` is the output of the earlier adaptive-bins and busy-gate runs, `adaptive_bins_w<window>_2026-11-27.txt` of the final adaptive-bins runs.
 

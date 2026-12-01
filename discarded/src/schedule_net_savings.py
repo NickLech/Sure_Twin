@@ -11,13 +11,17 @@ Companion of schedule_costs.py (same estimates, same sweeps over eps and theta).
 kappa is the cost of one wake-up expressed in cell-steps of sleep (1 step = 10 min). kappa = 0 is
 the plain sleep %; kappa = 6 means a wake-up wastes one hour of sleep. Rows = kappa, columns = theta.
 
-Saved in --out_dir (default results/costs/net_savings):
+Saved in --out_dir (default discarded/results/costs/net_savings):
     net_savings_h<min>.png    one figure per horizon
     net_savings.csv           one row per (horizon, kappa, theta, approach, eps)
 
+Discarded because schedule_hysteresis.py (dwell = 1 is the same rule) covers it with the wake-up cost
+kappa and adds the dwell time, and schedule_costs.py gives the plain sleep % (kappa = 0).
+
 Usage (from the repository root; other options as in schedule_costs.py):
-    python src/analysis/schedule_net_savings.py --horizons 1 2 3 --kappas 0 3 6 12 \
+    python discarded/src/schedule_net_savings.py --horizons 1 2 3 --kappas 0 3 6 12 \
         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+Needs schedule_costs.py, schedule_conformal.py, analyse_result.py (src/analysis).
 """
 import argparse
 import csv
@@ -28,6 +32,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+# the scripts of src/analysis (schedule_conformal, schedule_costs, ...) are imported by bare name
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 import schedule_conformal as sc
 import schedule_costs as scost
 from analyse_result import STEPS_PER_DAY
@@ -84,7 +90,7 @@ def figure(rows, args, kappas, xkey, xlabel, path):
 
 def main():
     own = own_args()
-    args = scost.parse_all(out_dir="results/costs/net_savings")
+    args = scost.parse_all(out_dir="discarded/results/costs/net_savings")
     xkey, xlabel = (("unmet_%", "unmet activity [% of total y]") if own.x == "unmet"
                     else ("viol_all_%", "violations [% of ALL cell-steps]"))
     os.makedirs(args.out_dir, exist_ok=True)

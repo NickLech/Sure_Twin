@@ -169,7 +169,7 @@ With λ = 0.5 the bound that minimises J is the median (ε = 0.5). Run with `--d
 
 ## 9. Sleep costs (run of 28 Nov 2026)
 
-`src/analysis/schedule_costs.py`, `schedule_net_savings.py`, `schedule_hysteresis.py`; outputs in `results/costs/sleep_costs/`, `net_savings/` and `hysteresis/`. A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
+`src/analysis/schedule_costs.py` and `schedule_hysteresis.py`; outputs in `results/costs/sleep_costs/` and `hysteresis/` (the net sleep of the table below is the dwell 1 case of the hysteresis output; the earlier net-savings script was discarded). A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
 
 | Estimate | sleep % | unmet % | wake-ups per cell and day | net sleep %, κ = 6 |
 |---|---|---|---|---|

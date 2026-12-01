@@ -74,7 +74,7 @@ Sure_Twin/
 │   ├── training/             train_STID.py, eval_split.py
 │   ├── analysis/             analyse_result.py, conformal_eval.py, schedule_conformal.py,
 │   │                         schedule_final_metrics.py, costs.py, schedule_costs.py,
-│   │                         schedule_hysteresis.py, schedule_net_savings.py
+│   │                         schedule_hysteresis.py, schedule_select_val.py, energy_model.py, energy_eval.py
 │   └── plotting/             plot_timeseries.py, plot_signed_error.py, plot_concentration.py,
 │                             plot_confident.py, busiest_levels.py
 ├── scripts/
@@ -93,7 +93,6 @@ Sure_Twin/
     ├── costs/                sleep costs
     │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
     │   ├── energy/               power model, partial shutdown, distance from the optimum (not yet run)
-    │   ├── net_savings/          net sleep with a wake-up cost kappa
     │   └── hysteresis/           same, with a minimum dwell time
     └── figures/
         ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
@@ -222,16 +221,13 @@ python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_
 ```bash
 python src/analysis/schedule_costs.py --horizons 1 2 3 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-python src/analysis/schedule_net_savings.py --horizons 1 2 3 --kappas 0 3 6 12 \
-    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 python src/analysis/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kappa 6 --dwell 1 3 6 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
 - Rule (`costs.py`): a cell sleeps when its estimate is below a threshold `theta` [a.u.]; its traffic is assumed to be absorbed by the neighbours, so sleeping is wrong only when the true `y` reaches `theta`. `theta` is a quantile of `y` on val (`--theta_q`, default 0.25 / 0.5 / 0.75, that is about 24 / 70 / 206 a.u.) and is the main assumption.
 - Estimates compared: oracle (true `y`), point forecast, point forecast + level margin (eps swept with `--eps_grid`, summary at `--eps_ref 0.10`), and STID + one constant margin (ablation); predictors STID, last value and seasonal naive, each calibrated on its own errors.
 - `schedule_costs.py`: sleep %, violations, unmet %, wake-ups/day; also split by traffic decile of the cell (`sleep_costs_by_level.csv`).
-- `schedule_net_savings.py`: same estimates, y axis = net sleep % for a wake-up cost `kappa` (in cell-steps of sleep; `kappa = 6` = one hour).
-- `schedule_hysteresis.py`: a cell sleeps only after `n` consecutive steps below `theta` (`--dwell`), applied to every predictor, so the comparison of wake-ups is fair.
+- `schedule_hysteresis.py`: same estimates (without the constant-margin ablation), y axis = net sleep % for a wake-up cost `kappa` (in cell-steps of sleep; `kappa = 6` = one hour); a cell sleeps only after `n` consecutive steps below `theta` (`--dwell`, `n = 1` is no minimum dwell), applied to every predictor, so the comparison of wake-ups is fair. The plain sleep % (`kappa = 0`) is in `schedule_costs.py`. The earlier `schedule_net_savings.py` (the same without dwell, plus the 20 min horizon and the constant-margin ablation) was discarded: see [`discarded/README.md`](discarded/README.md).
 - Output: one folder per script under `results/costs/` (see the table below). Results: section 6c.
 
 ### Step 8 - Energy model, partial shutdown and distance from the optimum (new; not yet run on the real data)
@@ -275,7 +271,6 @@ python src/plotting/plot_concentration.py
 | `schedule_final_metrics.py --day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5 --out_dir results/final_metrics/baseline_5050_h10_w9-18` | 50/50 baseline: that folder |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
-| `schedule_net_savings.py` | `results/costs/net_savings/` (`net_savings.csv`, `net_savings_h<min>.png`) |
 | `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`); not yet run on the real data |
 | `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
 | `plot_concentration.py` | `results/figures/data/concentration.png` |
@@ -343,7 +338,7 @@ Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 
 ## 6c. Sleep costs (28 Nov 2026)
 
-Threshold rule of Step 7, test set, all 2500 cells. Numbers at horizon 10 min, `theta` = median of `y` on val (70 a.u.), level margin at eps = 0.10; full grids in `results/costs/sleep_costs/`, `net_savings/` and `hysteresis/`. Sleep % is a first-order proxy of the energy saving, not energy.
+Threshold rule of Step 7, test set, all 2500 cells. Numbers at horizon 10 min, `theta` = median of `y` on val (70 a.u.), level margin at eps = 0.10; full grids in `results/costs/sleep_costs/` and `hysteresis/` (dwell 1 = no minimum dwell time). Sleep % is a first-order proxy of the energy saving, not energy.
 
 | Estimate | sleep % | unmet % | wake-ups/day | net sleep %, kappa = 6 |
 |---|---|---|---|---|
