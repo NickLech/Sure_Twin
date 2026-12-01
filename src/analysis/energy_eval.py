@@ -195,8 +195,9 @@ def cost_J(row, lam):
     return lam * row["unmet_%"] + (1 - lam) * row["energy_%"]
 
 
-def run(cal, ev, args):
-    """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate."""
+def run(cal, ev, args, extra=()):
+    """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate.
+    extra: more (family, parameter, estimate) policies evaluated like the others (used by cell_margin_eval.py)."""
     power = em.Power(args.n_trx, args.p_max, args.p0, args.dp, args.p_sleep)
     truth = ev["truth"]
     steps = ev["day"] * em.STEPS_PER_DAY + ev["slot"]
@@ -205,7 +206,7 @@ def run(cal, ev, args):
     theta = args.sleep_frac * cap_full
     busiest = np.argsort(truth.mean(0))[-5:]
     estimates = [(fam, param, est, coverage_stats(truth, est, busiest))
-                 for fam, param, est in policy_estimates(cal, ev, args)]
+                 for fam, param, est in list(policy_estimates(cal, ev, args)) + list(extra)]
     pol_rows, opt_rows = [], []
     for scen, levels in scenarios(args).items():
         cap = em.capacities(levels, cap_full, theta, args.n_trx)
