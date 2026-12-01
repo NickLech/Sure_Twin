@@ -1,0 +1,145 @@
+
+[evaluation] 10 run(s) from checkpoints/STID_MILAN/seed*/*
+[evaluation] windows evaluated: 709 of 709; max |targets - raw| = 0.0004883
+
+[check] normalized MAE: recomputed vs BasicTS test_metrics.json
+  seed0: 0.2679 vs 0.2679 (should agree within ~1%)
+  seed1: 0.2678 vs 0.2678 (should agree within ~1%)
+  seed2: 0.2685 vs 0.2685 (should agree within ~1%)
+  seed3: 0.2690 vs 0.2690 (should agree within ~1%)
+  seed4: 0.2717 vs 0.2717 (should agree within ~1%)
+  seed5: 0.2712 vs 0.2712 (should agree within ~1%)
+  seed6: 0.2681 vs 0.2681 (should agree within ~1%)
+  seed7: 0.2713 vs 0.2713 (should agree within ~1%)
+  seed8: 0.2680 vs 0.2680 (should agree within ~1%)
+  seed9: 0.2726 vs 0.2726 (should agree within ~1%)
+
+[calibration] 10 run(s) from checkpoints_eval/MILAN_val/seed*/*
+[calibration] windows evaluated: 709 of 709; max |targets - raw| = 0.0004883
+
+[check] normalized MAE: recomputed vs BasicTS test_metrics.json
+  seed0: 0.2956 vs 0.2956 (should agree within ~1%)
+  seed1: 0.2955 vs 0.2955 (should agree within ~1%)
+  seed2: 0.2959 vs 0.2959 (should agree within ~1%)
+  seed3: 0.2958 vs 0.2958 (should agree within ~1%)
+  seed4: 0.3011 vs 0.3011 (should agree within ~1%)
+  seed5: 0.2984 vs 0.2984 (should agree within ~1%)
+  seed6: 0.2952 vs 0.2952 (should agree within ~1%)
+  seed7: 0.2999 vs 0.2999 (should agree within ~1%)
+  seed8: 0.2957 vs 0.2957 (should agree within ~1%)
+  seed9: 0.3011 vs 0.3011 (should agree within ~1%)
+
+##### horizon 10 min | 10 members | evaluation windows 709 x 2500 cells
+Power: cell at full load 564 W, at no load 0 W (0%), asleep 0 W (0%); kappa 100 Wh = 10.6 min of full power
+[on/off] levels [0, 6]: done
+[partial] levels [0, 2, 4, 6]: done
+
+=== scenario on/off: levels [0, 6] ===
+   lam policy                     param  energy%  unmet%        J    gap J  saving obtained
+   0.5 always on                          100.00   0.011   50.006  +112.5%               0%
+   0.5 point / target               1.5    97.30   1.028   49.163  +108.9%               4%
+   0.5 bound (level margin)         0.9    99.38   0.158   49.766  +111.4%               1%
+   0.5 optimal (oracle)                    23.32  23.754   23.537                          
+
+   0.8 always on                          100.00   0.011   20.009   +30.7%               0%
+   0.8 point / target               1.2    99.34   0.208   20.035   +30.8%               2%
+   0.8 bound (level margin)         0.9    99.38   0.158   20.001   +30.6%               1%
+   0.8 optimal (oracle)                    58.03   4.633   15.313                          
+
+   0.9 always on                          100.00   0.011   10.010   +10.7%               0%
+   0.9 point / target               0.2   100.19   0.011   10.029   +10.9%              -1%
+   0.9 bound (level margin)       0.002   100.12   0.012   10.022   +10.8%              -0%
+   0.9 optimal (oracle)                    75.02   1.713    9.043                          
+
+  0.95 always on                          100.00   0.011    5.010    +3.1%               0%
+  0.95 point / target               0.2   100.19   0.011    5.020    +3.3%              -3%
+  0.95 bound (level margin)       0.002   100.12   0.012    5.017    +3.2%              -2%
+  0.95 optimal (oracle)                    92.92   0.225    4.860                          
+
+  0.98 always on                          100.00   0.011    2.011    +1.2%               0%
+  0.98 point / target               0.2   100.19   0.011    2.015    +1.4%             -11%
+  0.98 bound (level margin)       0.002   100.12   0.012    2.014    +1.3%              -7%
+  0.98 optimal (oracle)                    98.30   0.022    1.987                          
+
+  0.99 always on                          100.00   0.011    1.011    +0.9%               0%
+  0.99 point / target               0.2   100.19   0.011    1.013    +1.1%             -17%
+  0.99 bound (level margin)       0.002   100.12   0.012    1.013    +1.1%             -11%
+  0.99 optimal (oracle)                    98.87   0.013    1.002                          
+
+ 0.995 always on                          100.00   0.011    0.511    +0.8%               0%
+ 0.995 point / target               0.2   100.19   0.011    0.512    +1.0%             -21%
+ 0.995 bound (level margin)       0.002   100.12   0.012    0.512    +1.0%             -13%
+ 0.995 optimal (oracle)                    99.08   0.012    0.507                          
+
+ 0.999 always on                          100.00   0.011    0.111    +0.7%               0%
+ 0.999 point / target               0.2   100.19   0.011    0.111    +0.9%             -25%
+ 0.999 bound (level margin)       0.002   100.12   0.012    0.112    +1.2%             -16%
+ 0.999 optimal (oracle)                    99.24   0.011    0.110                          
+
+
+=== scenario partial: levels [0, 2, 4, 6] ===
+   lam policy                     param  energy%  unmet%        J    gap J  saving obtained
+   0.5 always on                          100.00   0.011   50.006  +112.9%               0%
+   0.5 point / target               1.5    87.33   9.782   48.557  +106.7%              16%
+   0.5 bound (level margin)         0.9    97.38   2.056   49.720  +111.7%               3%
+   0.5 optimal (oracle)                    23.21  23.765   23.487                          
+
+   0.8 always on                          100.00   0.011   20.009   +31.0%               0%
+   0.8 point / target               0.2   101.36   0.011   20.281   +32.7%              -3%
+   0.8 bound (level margin)         0.2   101.29   0.331   20.523   +34.3%              -3%
+   0.8 optimal (oracle)                    57.80   4.648   15.278                          
+
+   0.9 always on                          100.00   0.011   10.010   +11.0%               0%
+   0.9 point / target               0.2   101.36   0.011   10.146   +12.5%              -5%
+   0.9 bound (level margin)       0.002   102.92   0.020   10.310   +14.3%             -12%
+   0.9 optimal (oracle)                    74.85   1.707    9.022                          
+
+  0.95 always on                          100.00   0.011    5.010    +3.4%               0%
+  0.95 point / target               0.2   101.36   0.011    5.079    +4.8%             -18%
+  0.95 bound (level margin)       0.002   102.92   0.020    5.165    +6.6%             -40%
+  0.95 optimal (oracle)                    92.62   0.226    4.846                          
+
+  0.98 always on                          100.00   0.011    2.011    +1.5%               0%
+  0.98 point / target               0.2   101.36   0.011    2.038    +2.9%             -68%
+  0.98 bound (level margin)       0.002   102.92   0.020    2.078    +4.9%            -146%
+  0.98 optimal (oracle)                    97.99   0.022    1.982                          
+
+  0.99 always on                          100.00   0.011    1.011    +1.2%               0%
+  0.99 point / target               0.2   101.36   0.011    1.025    +2.6%             -97%
+  0.99 bound (level margin)       0.002   102.92   0.020    1.049    +5.0%            -209%
+  0.99 optimal (oracle)                    98.60   0.013    0.999                          
+
+ 0.995 always on                          100.00   0.011    0.511    +1.1%               0%
+ 0.995 point / target               0.2   101.36   0.011    0.518    +2.5%            -115%
+ 0.995 bound (level margin)       0.002   102.92   0.020    0.535    +5.8%            -248%
+ 0.995 optimal (oracle)                    98.82   0.012    0.506                          
+
+ 0.999 always on                          100.00   0.011    0.111    +0.9%               0%
+ 0.999 point / target               0.2   101.36   0.011    0.113    +2.4%            -133%
+ 0.999 bound (level margin)       0.002   102.92   0.020    0.123   +12.1%            -286%
+ 0.999 optimal (oracle)                    98.98   0.011    0.110                          
+
+
+coverage of the best policy at lam = 0.95, scenario on/off
+policy                     param  all values  cell p10  busiest 5
+point / target               0.2       99.9%    100.0%     100.0%
+bound (level margin)       0.002       99.9%     99.7%      98.6%
+
+coverage of the best policy at lam = 0.95, scenario partial
+policy                     param  all values  cell p10  busiest 5
+point / target               0.2       99.9%    100.0%     100.0%
+bound (level margin)       0.002       99.9%     99.7%      98.6%
+Saved results/costs/energy_ideal/energy_frontier_h10.png
+Saved results/costs/energy_ideal/energy_policies.csv
+Saved results/costs/energy_ideal/energy_optimal.csv
+
+coverage of every cell (deciles of the mean activity of the cell: 0 = quietest, 9 = busiest)
+policy                     param  target    all    min     p1    p10  cells<-5pt  dec 0  dec 5  dec 9
+bound (level margin)         0.1     90%  91.8%  74.2%  81.4%  86.0%        6.9%  90.4%  91.9%  92.0%
+bound (level margin)        0.05     95%  96.3%  81.2%  88.1%  92.8%        2.7%  95.2%  96.4%  96.0%
+bound (level margin)        0.02     98%  98.6%  87.7%  94.2%  97.0%        0.4%  98.2%  98.7%  98.4%
+point / target                 1          51.8%  41.5%  44.1%  47.8%              49.7%  51.5%  52.6%
+point / target               0.8          94.4%  46.4%  80.5%  89.1%              88.5%  95.1%  96.5%
+point / target               0.6          99.2%  46.7%  94.4%  98.3%              97.3%  99.3%  99.7%
+Saved results/costs/energy_ideal/energy_cell_coverage.csv
+Saved results/costs/energy_ideal/energy_cell_coverage_h10.png

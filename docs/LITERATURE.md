@@ -1,0 +1,11 @@
+# Literature used for the energy model
+
+Only sources that were actually read are listed. Parameters that were not read are not quoted.
+
+| Source | Used for | What was checked |
+|---|---|---|
+| Auer et al., EARTH project, deliverable D2.3 (2011): linear power model, table 8 macro row | `energy_model.Power` (6 chains, P0 130 W, dp 4.7, Pmax 20 W, Psleep 75 W) | Values taken from the deliverable; 2010 equipment |
+| Golard, Agram, Rottenberg, Quitin, Bol, Louveaux, *A Parametric Power Model of Multi-Band Sub-6 GHz Cellular Base Stations Using On-Site Measurements*, IEEE 2024 ([PDF](https://research.dial.uclouvain.be/bitstreams/c130d27d-3d3a-45a9-8324-289262692533/download)) | Anchor for the two ratios of `energy_model.Power` (fixed share about 0.46, sleep share about 0.23, computed from its Table II parameters for a 4T4R macro cell); not implemented as a model | 4G and 5G NR; measurements of Belgian sites in 2023 and datasheets of over 100 devices; model error 4% +/- 17% (traditional RU), -2% +/- 11% (AAU); 1-4 kW for a 3-sector macro site with traditional RUs; +20-40% power at full load and +40-60% at no load compared with the model of its ref. [8]. The two ratios come from my reading of the equations of a PDF with garbled formulas (PA term, signalling ratios, baseband sleep term not verified): treat them as approximate |
+| Wu, Chen, Zhou, Chen, Zhang, *Deep Reinforcement Learning with Spatio-temporal Traffic Forecasting for Data-Driven Base Station Sleep Control* (DeepBSC), arXiv 2101.08391 ([PDF](https://arxiv.org/pdf/2101.08391)) | Structure of the cost (energy + QoS + switching), same Milan data | Binary active/sleep, 30 min slots, 100 base stations (10x10 grid), 20 days train / 10 days test; cost = energy (fixed + load-dependent) + QoS via queueing delay 1/(c - load) + switching cost (penalty factor, sleep to active only); power parameters from Deruyck, Joseph, Martens, *Power consumption model for macrocell and microcell base stations*, 2014 (the values in its Table IV could not be read: symbols lost). **No wake-up cost in Wh is given; the 100 Wh used in the code is a placeholder** |
+
+Not comparable: the DeepBSC savings (for example 12.8% cost saving over DQN, as stated in its abstract) are relative to their own cost and baselines, on 100 base stations with binary sleep, so they cannot be set against our numbers.
