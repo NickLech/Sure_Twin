@@ -44,7 +44,6 @@ In almost every case the extra complexity gave a negligible gain.
 - `.git` is about 563 MB (large files committed in the past); check before sharing or cloning on the cluster.
 - `scripts/git_update.sh` runs `git add -A` + commit "Update" + push: it stages everything not ignored.
 - `datasets/MILAN/cell_ids.npy` is missing: `--exclude` then needs `milan_raw.csv`.
-- `results/figures/schedule/schedule_summary.png` and `results/tables/schedule_margins.json` are not committed (created by `schedule_conformal.py`).
 - `analyse_result.py` doubles as a script and as the shared library of every analysis script, and the discarded scripts reach `src/analysis/` through `sys.path`: works, but fragile if files move.
 
 Fixed on 30 Nov 2026: all outputs now live under `results/` (and `discarded/results/` for the discarded methods), every script writes by default into the folder its committed results are in, the discarded scripts are documented in English, and the logs are in `results/logs/` and `discarded/results/logs/`.

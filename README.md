@@ -84,7 +84,7 @@ Sure_Twin/
 └── results/                  every output of the adopted pipeline
     ├── RESULTS_ANALYSIS.md   written interpretation of the results
     ├── logs/                 raw console output of analysis runs
-    ├── tables/               schedule_margins.json (not committed; created by schedule_conformal.py)
+    ├── tables/               schedule_margins.json (created by schedule_conformal.py)
     ├── final_metrics/        unmet / over-provisioning / weighted cost J of the schedule
     │   ├── horizons_windows/     3 horizons x 3 windows: chosen configuration, README
     │   ├── selection_val/        choice of horizon and window on val only (3 folds)
@@ -97,7 +97,7 @@ Sure_Twin/
     └── figures/
         ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
         ├── conformal/        upper-bound plots (busiest_levels, busiest_confident, confident_pred)
-        ├── schedule/         time-of-day schedule (schedule_busiest; schedule_summary is created on rerun)
+        ├── schedule/         time-of-day schedule (schedule_summary, schedule_busiest)
         └── data/             data exploration (concentration)
 ```
 

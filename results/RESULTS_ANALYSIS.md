@@ -144,7 +144,7 @@ Differences between the three windows are small (at most 0.55 percentage points 
 
 Refinements of the margin (busy gate, finer bins on the busiest decile) were tested and not adopted: see [`discarded/README.md`](../discarded/README.md).
 
-Per-cell coverage: the targets (90% / 75%) hold on all cells and windows together and per level, hour and day, not per individual cell. `figures/schedule/schedule_busiest.png` shows it: the 5 busiest cells have a coverage of about 0.63 - 0.80, below the target. The guarantee is marginal, as stated in section 6.
+Per-cell coverage: the targets (90% / 75%) hold on all cells and windows together and per level, hour and day, not per individual cell. `figures/schedule/schedule_busiest.png` shows it: the 5 busiest cells have a coverage of 0.57 - 0.76 in 9-18 h (target 0.90) and 0.72 - 0.77 outside (target 0.75). The guarantee is marginal, as stated in section 6, and the cells with the most traffic, which matter most for QoS, are the ones under-covered inside the window: the top decile of the predicted level groups cells with very different activity (from about 400 a.u. up to several thousand), so a single margin cannot fit all of them.
 
 ### 8.1 Choice of horizon and window on val only
 
