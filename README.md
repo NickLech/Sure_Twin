@@ -88,7 +88,8 @@ Sure_Twin/
     ├── final_metrics/        unmet / over-provisioning / weighted cost J of the schedule
     │   ├── horizons_windows/     3 horizons x 3 windows: chosen configuration, README
     │   ├── selection_val/        choice of horizon and window on val only (3 folds)
-    │   └── lam_sweep_h10_w9-18/  10 min, window 9-18 only, with the lambda sweep
+    │   ├── lam_sweep_h10_w9-18/  10 min, window 9-18 only, with the lambda sweep
+    │   └── baseline_5050_h10_w9-18/  same, eps = 0.5 and lam = 0.5 everywhere (equal weight on unmet and waste)
     ├── costs/                sleep costs
     │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
     │   ├── net_savings/          net sleep with a wake-up cost kappa
@@ -257,6 +258,7 @@ python src/plotting/plot_concentration.py
 | `busiest_levels.py` | `results/figures/conformal/busiest_levels.png` |
 | `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png`; margin tables in `results/tables/schedule_margins.json` |
 | `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`; with `--lam_sweep --out_dir results/final_metrics/lam_sweep_h10_w9-18`: that folder, plus `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png` |
+| `schedule_final_metrics.py --day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5 --out_dir results/final_metrics/baseline_5050_h10_w9-18` | 50/50 baseline: that folder |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
 | `schedule_net_savings.py` | `results/costs/net_savings/` (`net_savings.csv`, `net_savings_h<min>.png`) |

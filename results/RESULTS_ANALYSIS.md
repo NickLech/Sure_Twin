@@ -1,4 +1,4 @@
-# Results analysis (run of 14 Nov 2026; sections 8-9 updated 27-28 Nov 2026)
+# Results analysis (run of 14 Nov 2026; sections 8-9 updated 27-28 Nov 2026; sections 8.1-8.2 added 1 Dec 2026)
  
 What the numbers printed by `analyse_result.py`, `plot_signed_error.py` and `conformal_eval.py` show, and what they do and do not prove.
  
@@ -112,16 +112,14 @@ Not supported (limits)
 - **Marginal, not per-cell.** Coverage is computed over all cells and windows together (with checks per level, hour and day). Coverage of an individual cell was not examined.
 - **Distribution shift.** Here val is harder than test, which favours safety. If the shift went the other way (test harder than val), coverage would fall below target.
 - **No energy metric yet.** The margin is a proxy expressed in activity units [a.u.], not in energy; converting it requires a traffic-to-power model. The sleep-mode decision rule (threshold on the bound) is simulated in section 9, but with an assumed threshold and wake-up cost, and its output is a sleep rate, not energy.
-- **Configuration chosen on the test set.** Horizon and window of the schedule (section 8) and the λ sweep were compared on the test set. The margins are calibrated on val, but the selection is not; the differences between windows are tiny, so the choice is unlikely to change, but the test numbers of the chosen configuration are slightly optimistic.
+- **Configuration chosen on the test set (checked).** Horizon and window of the schedule (section 8) were first compared on the test set. The choice was then redone on val only (section 8.1) and gave the same result, so the test numbers are not biased by it. The λ sweep is descriptive, computed on the test set and not used to choose.
 ---
  
 ## 7. Suggested next steps
  
-1. Stress-test anomalous days: modify one test day (burst, noise, flat, time shift), evaluate the existing checkpoints on it and compare per-day coverage against the table of section 5.
-2. Look at coverage per cell (or per group of cells) to check that no group is systematically under-covered.
-3. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 gives sleep rates; a traffic-to-power model is still needed to turn them into energy.
-4. Repeat the choice of horizon and window on val (or on a part of it) and use the test only for the final check.
-5. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift.
+1. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 gives sleep rates; a traffic-to-power model (with partial shutdown levels) is still needed to turn them into energy and to fix λ (section 8.2).
+2. Integrate the sleep-cost layer (section 9) and the weighted cost J (section 8) in one cost.
+3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days and the coverage per cell are not planned: ordinary days are assumed.
 
 An up-to-date list of open problems and next steps is in [`Current_Status.md`](../Current_Status.md).
 
@@ -145,6 +143,27 @@ Chosen configuration, horizon 10 min, window 9-18 h, scheduled and calibrated pe
 Differences between the three windows are small (at most 0.55 percentage points in over-provisioning and 0.03 in unmet at 10 min), so the choice of the window is a marginal optimization; shorter horizons are clearly better. Note that the "window" and "other hours" metrics are computed on different sets of hours for each window, so the comparison between windows is not strictly like-for-like. These percentages are expressed in activity units, not in energy.
 
 Refinements of the margin (busy gate, finer bins on the busiest decile) were tested and not adopted: see [`discarded/README.md`](../discarded/README.md).
+
+Per-cell coverage: the targets (90% / 75%) hold on all cells and windows together and per level, hour and day, not per individual cell. `figures/schedule/schedule_busiest.png` shows it: the 5 busiest cells have a coverage of about 0.63 - 0.80, below the target. The guarantee is marginal, as stated in section 6.
+
+### 8.1 Choice of horizon and window on val only
+
+`src/analysis/schedule_select_val.py` repeats the comparison on the val split only (3 contiguous folds of about 1.6 days; margins calibrated on the other folds, leaving a 24 h gap; the test set is not loaded). Outputs in `results/final_metrics/selection_val/`. Result: 10 min is the cheapest in every fold; 9-18 has the lowest mean J in both bands, but 9-19 and 8-21 are slightly cheaper in one fold, so the window is not distinguishable from noise and the reference is kept. Details and table: [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md). J "all hours" is not used to compare windows, because a wider window puts more hours at λ = 0.90 and looks cheaper only for that reason.
+
+### 8.2 Baseline at equal weight (50/50)
+
+With λ = 0.5 the bound that minimises J is the median (ε = 0.5). Run with `--day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5` (`results/final_metrics/baseline_5050_h10_w9-18/`, test, all hours):
+
+| Approach | Unmet (%) | Over-provisioning (%) | J (λ = 0.5) |
+|---|---|---|---|
+| STID point | 5.00 | 3.75 | 4.375 |
+| constant margin per period | 5.02 | 3.72 | 4.375 |
+| fixed 50% | 5.05 | 3.69 | 4.374 |
+| scheduled (ε = 0.5) | 5.05 | 3.69 | 4.374 |
+
+- At equal weight all approaches coincide: the conformal margin is about zero and the ensemble mean is already calibrated at the median.
+- The λ sweep (`lam_sweep_h10_w9-18/`, ε fixed at 90% / 75%) shows where the margin pays: the schedule is the cheapest in the window only for λ ≥ 0.92 and outside it for 0.67 ≤ λ ≤ 0.77; at λ = 0.5 the point forecast is the cheapest (J 4.38 against 7.34 for the schedule).
+- The value of the method depends entirely on the relative cost of unmet and wasted capacity, which is not measured: it needs an energy model. 50/50 weights percentages of activity, not money or energy.
 
 ---
 

@@ -17,6 +17,8 @@ Short summary of where the project stands. Details: [`README.md`](README.md), [`
 
 Chosen configuration at 10 min, 9-18 h (test): unmet 1.06% / over-provisioning 16.6% in the window, 2.62% / 9.08% outside.
 
+**Baseline at equal weight (λ = 0.5, ε = 0.5 everywhere; `results/final_metrics/baseline_5050_h10_w9-18/`, test, all hours):** unmet 5.0% / over-provisioning 3.7%, J = 4.37, the same for the point forecast, the constant margin, fixed 50% and the schedule (differences ≤ 0.001): at ε = 0.5 the conformal margin is about zero, so the bound is the point forecast. The margin pays only when unmet is weighted much more than waste: in the window the schedule is the cheapest for λ ≥ 0.92 (`lam_sweep_h10_w9-18/`). λ is therefore the assumption that decides the value of the method, and an energy model is needed to fix it.
+
 ## 2. What was discarded and why
 
 In almost every case the extra complexity gave a negligible gain.
