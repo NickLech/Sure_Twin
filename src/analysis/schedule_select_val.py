@@ -14,9 +14,13 @@ Method
     4. Per combination: mean and std of J of the proposal over the folds ("all hours").
 
 Selection rule (fixed before looking at the results)
-    - the best combination is the one with the lowest mean J of the proposal ("all hours");
-    - it replaces the reference (--ref_horizon, --ref_window) only if it is cheaper than the reference in EVERY
-      fold; otherwise the difference is not distinguishable from noise and the reference is kept.
+    - "all hours" J is NOT comparable across windows (a wider window puts more hours at lam = 0.90, so it
+      looks cheaper for this reason only), so the choice is made in two stages:
+      1. horizon, at the reference window: lowest mean J "all hours";
+      2. window, at the selected horizon: judged on the two bands (J window and J other hours).
+    - a candidate replaces the reference (--ref_horizon, --ref_window) only if it is cheaper than the reference in
+      EVERY fold (for the window: in both bands); otherwise the difference is not distinguishable from noise
+      and the reference is kept.
     - lam is the default of schedule_final_metrics.py (1 - eps in each period); it is not tuned here.
 
 Saved in --out_dir (default results/final_metrics/selection_val):
@@ -86,16 +90,40 @@ def make_folds(val, n_folds, gap):
         yield k, subset(val, cal), subset(val, sel), (lo, hi)
 
 
-def choose(table, ref, key):
-    """table[(h, window)] = list of J per fold. Returns (selected, reason)."""
-    best = min(table, key=lambda k: np.mean(table[k]))
-    if best == ref:
-        return ref, "the reference is the cheapest on average"
-    diff = np.array(table[ref]) - np.array(table[best])      # > 0: the best is cheaper than the reference
-    if np.all(diff > 0):
-        return best, f"cheaper than the reference in every fold (J difference per fold: {np.round(diff, 3).tolist()})"
-    return ref, (f"{key(best)} is cheaper on average but not in every fold "
-                 f"(J difference per fold: {np.round(diff, 3).tolist()}): not distinguishable, reference kept")
+def beats(a, b):
+    """True if the per-fold costs a are lower than b in EVERY fold."""
+    return bool(np.all(np.array(a) < np.array(b)))
+
+
+def choose(J, combos, ref, key):
+    """J[(h, window)][period] = list of J per fold. Two stages, because "all hours" J is comparable across
+    horizons (same window, same hours) but NOT across windows (a wider window puts more hours at lam = 0.90):
+      1. horizon: at the reference window, the one with the lowest mean J "all hours"; it replaces the reference
+         horizon only if it is cheaper in every fold;
+      2. window: at the selected horizon, a window replaces the reference only if it is cheaper in every fold in
+         BOTH bands (J window and J other hours); among those, the lowest sum of the two mean J.
+    Returns (selected, reason)."""
+    h_ref, w_ref = ref
+    cands = [h for h in sorted({c[0] for c in combos}) if (h, w_ref) in J]
+    best_h = min(cands, key=lambda h: np.mean(J[(h, w_ref)]["all hours"]))
+    h_sel, why_h = h_ref, f"horizon {h_ref * 10} min kept"
+    if best_h != h_ref:
+        if beats(J[(best_h, w_ref)]["all hours"], J[(h_ref, w_ref)]["all hours"]):
+            h_sel, why_h = best_h, f"horizon {best_h * 10} min cheaper than {h_ref * 10} min in every fold"
+        else:
+            why_h = f"horizon {best_h * 10} min cheaper on average but not in every fold: not distinguishable"
+    else:
+        why_h = f"horizon {h_ref * 10} min is the cheapest at the reference window"
+
+    wins = [w for w in sorted({c[1] for c in combos}) if w != w_ref and (h_sel, w) in J
+            and all(beats(J[(h_sel, w)][p], J[(h_sel, w_ref)][p]) for p in ("window", "other hours"))]
+    if wins:
+        w_sel = min(wins, key=lambda w: sum(np.mean(J[(h_sel, w)][p]) for p in ("window", "other hours")))
+        why_w = f"window {w_sel[0]:g}-{w_sel[1]:g} cheaper than {w_ref[0]:g}-{w_ref[1]:g} in every fold in both bands"
+    else:
+        w_sel = w_ref
+        why_w = f"no window cheaper than {w_ref[0]:g}-{w_ref[1]:g} in every fold in both bands: reference kept"
+    return (h_sel, w_sel), f"{why_h}; {why_w}"
 
 
 def main():
@@ -151,7 +179,7 @@ def main():
                            for i, s in enumerate(("mean", "std"))},
                         "J_all_hours_per_fold": J[c]["all hours"]})
 
-    selected, why = choose({c: J[c]["all hours"] for c in combos}, ref, label)
+    selected, why = choose(J, combos, ref, label)
     print(f"\nSelected: {label(selected)}  ({why})")
     print("Next step: evaluate the selected combination ONCE on the test set with schedule_final_metrics.py.")
 
