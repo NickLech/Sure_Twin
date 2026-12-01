@@ -74,7 +74,7 @@ Sure_Twin/
 │   ├── training/             train_STID.py, eval_split.py
 │   ├── analysis/             analyse_result.py, conformal_eval.py, schedule_conformal.py,
 │   │                         schedule_final_metrics.py, costs.py, schedule_costs.py,
-│   │                         schedule_hysteresis.py, schedule_select_val.py, energy_model.py, energy_eval.py
+│   │                         schedule_hysteresis.py, schedule_select_val.py, energy_model.py, energy_eval.py, cell_diagnosis.py
 │   └── plotting/             plot_timeseries.py, plot_signed_error.py, plot_concentration.py,
 │                             plot_confident.py, busiest_levels.py
 ├── scripts/
@@ -238,12 +238,17 @@ python src/analysis/energy_eval.py --horizon 1 \
 python src/analysis/energy_eval.py --horizon 1 --sensitivity --out_dir results/costs/energy_sensitivity \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
-Status: first run and sensitivity done on 1 Dec 2026 (horizon 10 min), with the original grids: `results/costs/energy/`, logs in `results/logs/`, results in section 10 of [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md). The wider grids and the coverage of every cell have been added and still have to be run.
+Status: run on 1 Dec 2026 (horizon 10 min) with the wider grids, the relative margin, the sensitivity analysis and the coverage of every cell: `results/costs/energy/`, logs in `results/logs/` (`energy_eval_h10_grids_2026-12-01.txt` is the last), results in section 10 of [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 - `energy_model.py` (numpy only): each cell is one macro base station with the linear power model of the EARTH project (Auer et al., deliverable D2.3, eq. 4-3, table 8: 6 chains, `P_max` 20 W, `P0` 130 W, `dp` 4.7, `P_sleep` 75 W). A decision is a level = number of active chains (0 = asleep, 6 = fully on). Capacity of a level in a.u.; energy in Wh per step; an increase of the level costs `--kappa_wh` (DeepBSC uses 100 Wh).
 - `energy_eval.py`: compares, in order of progression, always on; the point forecast with a utilisation target `tau` (the plain operator rule, no guarantee); the forecast + additive conformal level margin (`eps`, the method used so far); the forecast + **relative** conformal margin (quantile of `(y - forecast) / max(forecast, --rel_floor)` per level: same guarantee, margin proportional to the forecast); and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). It also reports the coverage of each policy (all values, 10th percentile over cells, 5 busiest cells) and the share of the achievable saving each policy obtains. Two scenarios: on/off (levels 0 and 6) and partial shutdown (`--levels_partial`, default 0 2 4 6). Cost `J = lam * unmet % + (1 - lam) * energy %` (energy relative to always on), with `lam` swept; the best parameter of each family is taken with hindsight on the test set (a best case, not a selection).
 - Questions it answers: how far from the optimum are the simple rules, whether the conformal margin beats the plain utilisation target at the same energy, whether a relative margin does better than the additive one, and whether the conclusions hold when the assumptions change (`--sensitivity` varies `--sleep_frac` 0.05 / 0.2, `--cap_headroom` 1.0 / 1.5 and `--kappa_wh` 0 / 300 one at a time, writes `energy_sensitivity.csv`).
 - **Assumptions that are not in the data** (all options, check the sensitivity): one cell = one macro site; capacity of a fully on cell = `--cap_headroom` (1.2) x the `--cap_q` (1.0) quantile of its own activity on val; capacity of an asleep cell (traffic absorbed by neighbours) = `--sleep_frac` (0.1) x that; no charge for the extra load of the neighbours; wake-up is instantaneous.
 - Output: `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`, `energy_cell_coverage.csv` and `energy_cell_coverage_h<min>.png` with the coverage of every one of the 2500 cells by activity decile, and `energy_sensitivity.csv` with `--sensitivity`).
+- `cell_diagnosis.py`: which cells are under-covered and why. For the additive and the relative margin at `--eps` it lists the cells whose coverage on test is more than `--low_gap` (0.05) below the target and compares them with the others on activity, shift between val and test, forecast error (WAPE), bias, variability, zeros, burstiness, day and hour of the misses; it also measures whether the problem persists (coverage of the cell on val against test) and, with `--grid_side 50`, whether the low cells are next to each other (assumes a row-major square grid, not verified). Output: `results/costs/energy/cell_diagnosis_h<min>.csv` and `.png`.
+  ```bash
+  python src/analysis/cell_diagnosis.py --horizon 1 --eps 0.05 --grid_side 50 \
+      --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+  ```
 - Grids: `--tau_grid` goes from 0.2 to 1.5 and `--eps_grid` from 0.002 to 0.9 (the first run stopped at tau 1.0 and eps 0.5 / 0.01, where the best parameter of several rows was).
 - Checked only on synthetic data: the dynamic programming matches a brute-force search and is never worse than any other policy (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
 
@@ -275,6 +280,7 @@ python src/plotting/plot_concentration.py
 | `schedule_final_metrics.py --day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5 --out_dir results/final_metrics/baseline_5050_h10_w9-18` | 50/50 baseline: that folder |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
+| `cell_diagnosis.py` | `results/costs/energy/cell_diagnosis_h<min>.csv`, `cell_diagnosis_h<min>.png` (not yet run on the real data) |
 | `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`, `energy_sensitivity.csv`); run 1 Dec 2026 |
 | `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
 | `plot_concentration.py` | `results/figures/data/concentration.png` |
