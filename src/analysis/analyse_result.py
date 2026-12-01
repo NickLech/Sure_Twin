@@ -306,14 +306,14 @@ def main():
     dow0 = int(round(test_ts[IN, 1] * 7)) % 7
     order = np.argsort(true[:, 0].mean(0))
     # the quietest cell has no traffic at all: use the 5th percentile of mean activity instead
-    # each cell divided by its own mean, so the three cells (very different scales) can share one axis
+    # log scale: the three cells have very different activity (about 9, 74 and 1500 a.u. on average)
     for k, (node, label) in enumerate([(order[-1], "busiest"), (order[N // 2], "median"),
                                        (order[int(0.05 * N)], "quiet (p5)")]):
-        scale = true[:, 0, node].mean()
-        ax[1, 0].plot(xh, true[:, 0, node] / scale, color=f"C{k}", lw=1.0, label=f"true {label}")
-        ax[1, 0].plot(xh, best[:, 0, node] / scale, "--", color=f"C{k}", lw=1.0, alpha=0.8, label=f"pred {label}")
-    ax[1, 0].set_ylabel("activity / mean activity of the cell")
-    ax[1, 0].set_title("h=1, all evaluated windows (each cell relative to its mean)", pad=14, fontsize=11)
+        ax[1, 0].plot(xh, true[:, 0, node], color=f"C{k}", lw=1.0, label=f"true {label}")
+        ax[1, 0].plot(xh, best[:, 0, node], "--", color=f"C{k}", lw=1.0, label=f"pred {label}")
+    ax[1, 0].set_yscale("log")
+    ax[1, 0].set_ylabel("activity [a.u.] (log scale)")
+    ax[1, 0].set_title("h=1, all evaluated windows", pad=14)
     ax[1, 0].set_xlabel("time (clock)")
     clock_axis(ax[1, 0], xh, tod0, dow0)
     ax[1, 0].tick_params(axis="x", labelrotation=90)
