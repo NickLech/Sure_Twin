@@ -187,3 +187,36 @@ What it shows
 - At 30 min the results are the same within about 0.5 points.
 
 Limits: θ, κ and the neighbour-absorption assumption are hypotheses; sleep % is a proxy, not energy. Decision-margin conformal and conformal risk control were tested on top of this layer and gave no meaningful gain (see [`discarded/README.md`](../discarded/README.md)).
+
+
+---
+
+## 10. Energy model and partial shutdown (run of 1 Dec 2026)
+
+`src/analysis/energy_model.py`, `energy_eval.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_frontier_h10.png`) and logs `results/logs/energy_eval_h10_2026-12-01.txt`, `energy_eval_h10_sensitivity_2026-12-01.txt`. Horizon 10 min, test set, all 2500 cells.
+
+**Model.** Each cell is one macro base station with the EARTH linear power model (Auer et al., D2.3, table 8: 6 chains, `P0` 130 W, `dp` 4.7, `P_max` 20 W, `P_sleep` 75 W). A decision is a level = number of active chains. Scenarios: on/off (levels 0 and 6) and partial shutdown (0, 2, 4, 6). Cost `J = lam * unmet % + (1 - lam) * energy %`, energy relative to always on, switching included (100 Wh per full wake-up). The reference is the **optimum knowing the true activity** (dynamic programming); the best parameter of each policy at each `lam` is chosen with hindsight on the test set.
+
+**Assumptions that are not in the data:** a cell is a macro site; capacity of a fully on cell = 1.2 x the maximum of its activity on val; capacity of an asleep cell (traffic absorbed by the neighbours) = 10% of it; the neighbours are not charged for the extra load; wake-up is instantaneous.
+
+Partial shutdown, `lam` = 0.95 (best parameter of each policy):
+
+| Policy | param | energy % | unmet % | J | saving obtained |
+|---|---|---|---|---|---|
+| always on | | 100.00 | 0.011 | 5.010 | 0% |
+| point / utilisation target tau | 0.8 | 82.97 | 0.146 | 4.287 | 85% |
+| additive conformal margin (eps) | 0.05 | 83.67 | 0.141 | 4.317 | 81% |
+| relative conformal margin (eps) | 0.05 | 83.49 | 0.131 | 4.299 | 82% |
+| optimum (true activity) | | 79.87 | 0.035 | 4.027 | 100% |
+
+"Saving obtained" = (100 - energy %) / (100 - energy % of the optimum). On/off at the same `lam`: optimum 94.4% of the always-on energy, the simple rules 97.0% (54% of the achievable saving); the best rule there is the plain forecast (tau = 1, eps = 0.5), so the margin is not used.
+
+What it shows
+- **Partial shutdown has a much larger potential than on/off:** the optimum uses about 80% of the energy against 94% (lam 0.95), at about the same unmet traffic. The on/off figure depends strongly on the assumed capacity of an asleep cell (optimum 79-95% of the energy when it goes from 20% to 5% of the capacity, lam 0.9); the partial one is more stable (73-81% over all the sensitivity variants, lam 0.9).
+- **The simple rules obtain most of the achievable saving:** 77-91% (lam 0.9), 76-87% (lam 0.95), 57-74% (lam 0.99) in the partial scenario over the 7 sensitivity variants (base, `sleep_frac` 0.05 / 0.2, `cap_headroom` 1.0 / 1.5, `kappa_wh` 0 / 300). The optimum knows the true activity of the next step, so the rest is mostly forecast error that no choice of margin removes.
+- **The three rules are close to each other:** at lam 0.9-0.95 in the base case the difference in J is within 0.7% and in saving obtained within 5 points (up to 7 points in some variants, for example `cap_headroom` 1.0), while the gap to the optimum is 15-20 points. The plain utilisation target is marginally the best in the base case; with `sleep_frac` = 0.2 the margins are marginally better. The conclusion does not change in the 7 variants, but the differences between the three rules are of the size of the variation between variants.
+- **The relative margin improves on the additive one at the same eps:** a little less energy (83.49 against 83.67%), less unmet traffic (0.131 against 0.141%) and, above all, coverage of the 5 busiest cells at the target: 95.9% against 86.5% (eps 0.05, target 95%), 92.0 against 80.1% (eps 0.1), 98.3 against 92.0% (eps 0.02). The overall coverage is the same (96.2 and 96.3%), and so is the 10th percentile over cells (92.8%): the busiest cells are fixed, the worst cells are not yet at target.
+- **The utilisation target has no guarantee:** at its best parameter the coverage is 94.4% overall and 89.1% at the 10th percentile over cells.
+- **At very high lam** (>= 0.995) the margins cannot reach the unmet traffic of the target rule (0.050 against 0.012% at lam 0.999, J 0.137 against 0.108): there the share of saving of the margins is higher but energy alone hides the cost in unmet traffic.
+
+Limits: the assumptions above are not measured and sleep % / energy % are model outputs, not measurements; the best parameters are chosen with hindsight on the test set (4.9 days); the optimum has perfect foresight, so it is not reachable by any causal policy; in several rows the best parameter is at the edge of the grid (tau = 1.0, eps = 0.5 at low lam, eps = 0.01 at lam >= 0.995), so the grids should be extended; only horizon 10 min was run.

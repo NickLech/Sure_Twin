@@ -37,6 +37,9 @@ Saved in --out_dir (default results/costs/energy):
     energy_policies.csv          every policy and parameter: energy %, unmet %, switching, coverage, J for each lam
     energy_optimal.csv           the optimum for each lam
     energy_frontier_h<min>.png   unmet % vs energy %, one panel per scenario
+    energy_cell_coverage.csv     coverage of EVERY cell (distribution and by activity decile of the cell) for the two
+                                 conformal margins (eps 0.1, 0.05, 0.02) and the utilisation target (tau 1.0, 0.8, 0.6)
+    energy_cell_coverage_h<min>.png   per-cell coverage by activity decile
     energy_sensitivity.csv       (with --sensitivity) one row per variant, scenario, lam and family
 
 Usage (from the repository root; data/checkpoint options as in schedule_conformal.py):
@@ -84,8 +87,13 @@ def parse_all(argv=None):
     ap.add_argument("--kappa_wh", type=float, default=100.0, help="Wh per full wake-up (sleep -> all chains on)")
     ap.add_argument("--rel_floor", type=float, default=1.0,
                     help="a.u.; forecasts below it use it as scale of the relative margin (avoids dividing by ~0)")
-    ap.add_argument("--eps_grid", type=float, nargs="*", default=[0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01])
-    ap.add_argument("--tau_grid", type=float, nargs="*", default=[1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2])
+    ap.add_argument("--eps_grid", type=float, nargs="*",
+                    default=[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002],
+                    help="violation rates of the conformal margins (0.5 = median; the first run stopped at 0.5 and 0.01, "
+                         "where the best value of several rows was)")
+    ap.add_argument("--tau_grid", type=float, nargs="*",
+                    default=[1.5, 1.3, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2],
+                    help="utilisation targets; tau > 1 accepts a capacity below the forecast (the first run stopped at 1.0)")
     ap.add_argument("--lams", type=float, nargs="*", default=[0.5, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999],
                     help="weight of unmet in J (energy % is about 100 times larger than unmet %: lam must be high)")
     ap.add_argument("--sensitivity", action="store_true",
@@ -128,6 +136,76 @@ def coverage_stats(truth, est, busiest):
     per_cell = ok.mean(axis=0)
     return {"coverage_%": 100 * float(ok.mean()), "cell_cov_p10_%": 100 * float(np.quantile(per_cell, 0.10)),
             "busiest5_cov_%": 100 * float(per_cell[busiest].mean())}
+
+
+def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02), tau_list=(1.0, 0.8, 0.6)):
+    """Coverage of EVERY cell for the additive and the relative margin (eps_list) and for the utilisation target
+    (tau_list). Returns (rows, curves): rows summarise the distribution of the per-cell coverage, curves keep the
+    per-cell coverage of each policy with the activity decile of the cell (deciles of the mean activity on val)."""
+    truth = ev["truth"]
+    c = sc.Calib(cal, ev, args)
+    pred = ev["pred"]
+    cell_mean = cal["truth"].mean(0)
+    decile = np.searchsorted(np.quantile(cell_mean, np.linspace(0, 1, N_BINS + 1)[1:-1]), cell_mean, side="right")
+    cases = [(FAMILIES[1], eps, pred + c.table(eps)[c.lb_e], 1 - eps) for eps in eps_list]
+    for eps in eps_list:
+        q = relative_table(c, cal, eps, args.rel_floor)
+        cases.append((FAMILIES[2], eps, pred + np.maximum(pred, args.rel_floor) * q[c.lb_e], 1 - eps))
+    cases += [(FAMILIES[0], tau, pred / tau, None) for tau in tau_list]
+    rows, curves = [], []
+    for fam, param, est, target in cases:
+        cov = (truth <= est).mean(axis=0)                       # coverage of each cell
+        row = {"family": fam, "param": param, "target_%": "" if target is None else 100 * target,
+               "coverage_%": 100 * float(np.mean(truth <= est)), "cells": cov.size,
+               "cell_cov_min_%": 100 * float(cov.min())}
+        for q_ in (1, 5, 10, 50):
+            row[f"cell_cov_p{q_}_%"] = 100 * float(np.quantile(cov, q_ / 100))
+        if target is not None:
+            row["cells_5pt_below_target_%"] = 100 * float(np.mean(cov < target - 0.05))
+            row["cells_10pt_below_target_%"] = 100 * float(np.mean(cov < target - 0.10))
+        for g in range(N_BINS):
+            row[f"decile{g}_mean_cov_%"] = 100 * float(cov[decile == g].mean())
+        rows.append(row)
+        curves.append({"family": fam, "param": param, "target": target,
+                       "mean": [100 * float(cov[decile == g].mean()) for g in range(N_BINS)],
+                       "p10": [100 * float(np.quantile(cov[decile == g], 0.10)) for g in range(N_BINS)],
+                       "p90": [100 * float(np.quantile(cov[decile == g], 0.90)) for g in range(N_BINS)]})
+    return rows, curves
+
+
+def print_cell_coverage(rows):
+    print("\ncoverage of every cell (deciles of the mean activity of the cell: 0 = quietest, 9 = busiest)")
+    print(f"{'policy':25s} {'param':>6s} {'target':>7s} {'all':>6s} {'min':>6s} {'p1':>6s} {'p10':>6s} "
+          f"{'cells<-5pt':>11s} {'dec 0':>6s} {'dec 5':>6s} {'dec 9':>6s}")
+    for r in rows:
+        tgt = "" if r["target_%"] == "" else f"{r['target_%']:.0f}%"
+        below = "" if r["target_%"] == "" else f"{r['cells_5pt_below_target_%']:.1f}%"
+        print(f"{r['family']:25s} {r['param']:>6g} {tgt:>7s} {r['coverage_%']:5.1f}% {r['cell_cov_min_%']:5.1f}% "
+              f"{r['cell_cov_p1_%']:5.1f}% {r['cell_cov_p10_%']:5.1f}% {below:>11s} "
+              f"{r['decile0_mean_cov_%']:5.1f}% {r['decile5_mean_cov_%']:5.1f}% {r['decile9_mean_cov_%']:5.1f}%")
+
+
+def figure_cell_coverage(curves, path, eps=0.05):
+    """Mean per-cell coverage (band: 10th-90th percentile over the cells of the decile) by activity decile."""
+    fig, ax = plt.subplots(figsize=(8, 5))
+    xs = np.arange(N_BINS)
+    shown = [c for c in curves if c["target"] is not None and abs(c["param"] - eps) < 1e-9]
+    shown += [c for c in curves if c["target"] is None and c["param"] == 0.8]
+    colors = {FAMILIES[0]: COLORS[FAMILIES[0]], FAMILIES[1]: COLORS[FAMILIES[1]], FAMILIES[2]: COLORS[FAMILIES[2]]}
+    for c in shown:
+        label = f"{c['family']} ({'tau' if c['target'] is None else 'eps'} = {c['param']:g})"
+        ax.plot(xs, c["mean"], "o-", color=colors[c["family"]], label=label)
+        ax.fill_between(xs, c["p10"], c["p90"], color=colors[c["family"]], alpha=0.12)
+    ax.axhline(100 * (1 - eps), color="black", ls=":", label=f"target {100 * (1 - eps):.0f}%")
+    ax.set(xlabel="activity decile of the cell (0 = quietest, 9 = busiest)", ylabel="coverage of the cell [%]",
+           title="Per-cell coverage by cell activity (line: mean, band: 10th-90th percentile)")
+    ax.grid(alpha=0.3)
+    fig.legend(loc="lower center", ncol=2, fontsize=8, frameon=False)
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    sc.prepare(path)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"Saved {path}")
 
 
 def cost_J(row, lam):
@@ -299,6 +377,10 @@ def main():
     figure(pol_rows, opt_rows, args, os.path.join(args.out_dir, f"energy_frontier_h{args.horizon * 10}.png"))
     save_csv(pol_rows, os.path.join(args.out_dir, "energy_policies.csv"))
     save_csv(opt_rows, os.path.join(args.out_dir, "energy_optimal.csv"))
+    cov_rows, cov_curves = cell_coverage_rows(cal, ev, args)
+    print_cell_coverage(cov_rows)
+    save_csv(cov_rows, os.path.join(args.out_dir, "energy_cell_coverage.csv"))
+    figure_cell_coverage(cov_curves, os.path.join(args.out_dir, f"energy_cell_coverage_h{args.horizon * 10}.png"))
     if args.sensitivity:
         rows = sensitivity(cal, ev, args)
         print_sensitivity(rows, args)
