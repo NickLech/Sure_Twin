@@ -92,6 +92,7 @@ Sure_Twin/
     │   └── baseline_5050_h10_w9-18/  same, eps = 0.5 and lam = 0.5 everywhere (equal weight on unmet and waste)
     ├── costs/                sleep costs
     │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
+    │   ├── energy/               power model, partial shutdown, distance from the optimum (not yet run)
     │   ├── net_savings/          net sleep with a wake-up cost kappa
     │   └── hysteresis/           same, with a minimum dwell time
     └── figures/
@@ -233,6 +234,19 @@ python src/analysis/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kapp
 - `schedule_hysteresis.py`: a cell sleeps only after `n` consecutive steps below `theta` (`--dwell`), applied to every predictor, so the comparison of wake-ups is fair.
 - Output: one folder per script under `results/costs/` (see the table below). Results: section 6c.
 
+### Step 8 - Energy model, partial shutdown and distance from the optimum (new; not yet run on the real data)
+
+```bash
+python src/analysis/energy_eval.py --horizon 1 \
+    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+```
+- `energy_model.py` (numpy only): each cell is one macro base station with the linear power model of the EARTH project (Auer et al., deliverable D2.3, eq. 4-3, table 8: 6 chains, `P_max` 20 W, `P0` 130 W, `dp` 4.7, `P_sleep` 75 W). A decision is a level = number of active chains (0 = asleep, 6 = fully on). Capacity of a level in a.u.; energy in Wh per step; an increase of the level costs `--kappa_wh` (DeepBSC uses 100 Wh).
+- `energy_eval.py`: compares always on, the point forecast with a utilisation target `tau` (the plain operator rule), the forecast + conformal level margin (`eps`) and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). Two scenarios: on/off (levels 0 and 6) and partial shutdown (`--levels_partial`, default 0 2 4 6). Cost `J = lam * unmet % + (1 - lam) * energy %` (energy relative to always on), with `lam` swept; the best parameter of each family is taken with hindsight on the test set (a best case, not a selection).
+- Questions it answers: how far from the optimum are the simple rules, and does the conformal margin beat the plain utilisation target at the same energy.
+- **Assumptions that are not in the data** (all options, check the sensitivity): one cell = one macro site; capacity of a fully on cell = `--cap_headroom` (1.2) x the `--cap_q` (1.0) quantile of its own activity on val; capacity of an asleep cell (traffic absorbed by neighbours) = `--sleep_frac` (0.1) x that; no charge for the extra load of the neighbours; wake-up is instantaneous.
+- Output: `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`).
+- Checked only on synthetic data: the dynamic programming matches a brute-force search and is never worse than any other policy (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
+
 ### Discarded methods
 
 Busy gate, finer bins on the busiest decile, decision-margin conformal and conformal risk control were implemented and evaluated but not adopted. Commands, outputs and the reasons are in [`discarded/README.md`](discarded/README.md).
@@ -262,6 +276,7 @@ python src/plotting/plot_concentration.py
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
 | `schedule_net_savings.py` | `results/costs/net_savings/` (`net_savings.csv`, `net_savings_h<min>.png`) |
+| `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`); not yet run on the real data |
 | `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
 | `plot_concentration.py` | `results/figures/data/concentration.png` |
 
