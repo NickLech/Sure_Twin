@@ -193,7 +193,7 @@ Limits: θ, κ and the neighbour-absorption assumption are hypotheses; sleep % i
 
 ## 10. Energy model and partial shutdown (run of 1 Dec 2026)
 
-`src/analysis/energy_model.py`, `energy_eval.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_frontier_h10.png`; these files contain the adopted policies only) and log `results/logs/energy_eval_h10_2026-12-01.txt`. The run of 1 Dec 2026 also contained a relative conformal margin, which was **discarded** (see below and [`discarded/README.md`](../discarded/README.md)); its full outputs are in `discarded/results/costs/relative_margin/`. Horizon 10 min, test set, all 2500 cells.
+`src/analysis/energy_model.py`, `energy_eval.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_frontier_h10.png`; these files contain the adopted policies only) and logs `results/logs/energy_eval_h10_2026-12-01.txt` (original grids) and `energy_eval_h10_2026-12-02.txt` (wider grids, same numbers). The run of 1 Dec 2026 also contained a relative conformal margin, which was **discarded** (see below and [`discarded/README.md`](../discarded/README.md)); its full outputs are in `discarded/results/costs/relative_margin/`. Horizon 10 min, test set, all 2500 cells.
 
 **Model.** Each cell is one macro base station with the EARTH linear power model (Auer et al., D2.3, table 8: 6 chains, `P0` 130 W, `dp` 4.7, `P_max` 20 W, `P_sleep` 75 W). A decision is a level = number of active chains. Scenarios: on/off (levels 0 and 6) and partial shutdown (0, 2, 4, 6). Cost `J = lam * unmet % + (1 - lam) * energy %`, energy relative to always on, switching included (100 Wh per full wake-up). The reference is the **optimum knowing the true activity** (dynamic programming); the best parameter of each policy at each `lam` is chosen with hindsight on the test set.
 
@@ -230,7 +230,7 @@ Limits: the assumptions above are not measured and sleep % / energy % are model 
 
 ### 10.1 Which cells are under-covered and why (`cell_diagnosis.py`, eps 0.05, run of 1 Dec 2026)
 
-68 of the 2500 cells (2.7%) cover more than 5 points below the 95% target on test with the additive margin (the relative margin, discarded, had 68 too, 49 of them the same). The analysis was run on 1 Dec 2026 with both margins: the files are in `discarded/results/costs/relative_margin/` (`cell_diagnosis_h10.csv` and `.png`, log `discarded/results/logs/cell_diagnosis_h10_2026-12-01.txt`); the current `cell_diagnosis.py` uses the additive margin only and must be run again to regenerate them in `results/costs/energy/`.
+68 of the 2500 cells (2.7%) cover more than 5 points below the 95% target on test with the additive margin (the relative margin, discarded, had 68 too, 49 of them the same). Files: `results/costs/energy/cell_diagnosis_h10.csv` and `.png`, log `results/logs/cell_diagnosis_h10_2026-12-02.txt` (run with the additive margin only; the run of 1 Dec 2026, with both margins, is in `discarded/results/costs/relative_margin/`).
 
 | | low cells (median) | other cells (median) | Spearman with the coverage of the cell |
 |---|---|---|---|
