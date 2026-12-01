@@ -96,7 +96,7 @@ Sure_Twin/
     │   └── hysteresis/           same, with a minimum dwell time
     └── figures/
         ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
-        ├── conformal/        upper-bound plots (busiest_levels, busiest_confident, confident_pred)
+        ├── conformal/        upper-bound plots (busiest_levels, confident_pred)
         ├── schedule/         time-of-day schedule (schedule_summary, schedule_busiest)
         └── data/             data exploration (concentration)
 ```
@@ -169,7 +169,7 @@ python src/analysis/analyse_result.py
 python src/plotting/plot_timeseries.py        # add --horizon 6, --cells ..., --band 1.645 if needed
 python src/plotting/plot_signed_error.py      # add --horizon 6, --cell 1800, --seed 0 if needed
 ```
-- `analyse_result.py` prints sanity checks, then a table (MAE, RMSE, WAPE) of two baselines, each seed and the ensemble mean, then how informative the ensemble spread is. The learning-curve panel reads the training logs `out_*.log` from the current directory (`--logs` to change the pattern).
+- `analyse_result.py` prints sanity checks, then a table (MAE, RMSE, WAPE) of two baselines, each seed and the ensemble mean, then how informative the ensemble spread is. The learning-curve panel reads the training logs `logs/out_*.log` (`--logs` to change the pattern), one colour per seed.
 - `plot_signed_error.py` also prints bias, MAE and the time of the largest mean error.
 - Sanity checks that must pass: `max |targets - raw test|` about 0 (here 0.0005), `windows evaluated: 709 of 709`, `cells evaluated: 2500 of 2500`, and recomputed normalized MAE equal to the BasicTS one for every seed.
 
@@ -254,7 +254,7 @@ python src/plotting/plot_concentration.py
 | `analyse_result.py` | `results/figures/accuracy/analysis.png` |
 | `plot_timeseries.py` | `results/figures/accuracy/timeseries.png` |
 | `plot_signed_error.py` | `results/figures/accuracy/signed_error.png` |
-| `plot_confident.py` | `results/figures/conformal/confident_pred.png`, `busiest_confident.png` |
+| `plot_confident.py` | `results/figures/conformal/confident_pred.png` |
 | `busiest_levels.py` | `results/figures/conformal/busiest_levels.png` |
 | `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png`; margin tables in `results/tables/schedule_margins.json` |
 | `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`; with `--lam_sweep --out_dir results/final_metrics/lam_sweep_h10_w9-18`: that folder, plus `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png` |

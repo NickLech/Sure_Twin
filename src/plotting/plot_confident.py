@@ -5,9 +5,9 @@ True vs prediction vs conformal upper bound ("conformal by level"), same style a
   orange = simple prediction (ensemble mean), dashed
   red    = prediction + conformal margin by level (upper bound)
 
-Two files are saved (default folder results/figures/conformal/):
+One file is saved (default folder results/figures/conformal/):
   confident_pred.png    busiest / median / quiet (5th percentile) cell (one panel each, own y-axis)
-  busiest_confident.png the --n_busy busiest cells (default 5), busiest first
+The 5 busiest cells at several levels are in busiest_levels.py, and at the schedule levels in schedule_conformal.py.
 
 Calibration is done on the val split, the plots show the test split (as in conformal_eval.py).
 
@@ -70,11 +70,9 @@ def parse_args():
     ap.add_argument("--exclude", type=int, nargs="*", default=[])
     ap.add_argument("--csv", default="milan_raw.csv")
     ap.add_argument("--eps", type=float, default=0.05, help="target violation rate (0.05 = 95%% coverage)")
-    ap.add_argument("--n_busy", type=int, default=5, help="cells in busiest_confident.png")
     ap.add_argument("--start", type=int, default=0, help="first time step to plot")
     ap.add_argument("--length", type=int, default=None, help="number of time steps (default: all)")
     ap.add_argument("--out_pred", default="results/figures/conformal/confident_pred.png")
-    ap.add_argument("--out_busy", default="results/figures/conformal/busiest_confident.png")
     return ap.parse_args()
 
 
@@ -136,11 +134,6 @@ def make_figures(cal, ev, args):
     # the quietest cell has no traffic at all: use the 5th percentile of mean activity instead
     cells = [int(order[-1]), int(order[N // 2]), int(order[int(0.05 * N)])]
     draw(ev, up, cells, ["busiest", "median", "quiet (p5)"], h_min, args.eps, args.start, args.length, args.out_pred)
-
-    k = min(args.n_busy, N)
-    busy = [int(c) for c in order[::-1][:k]]
-    draw(ev, up, busy, [f"#{i + 1} busiest" for i in range(k)], h_min, args.eps, args.start, args.length,
-         args.out_busy)
 
 
 def main():

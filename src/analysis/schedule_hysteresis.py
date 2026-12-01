@@ -119,9 +119,10 @@ def figure(rows, args, own, xkey, xlabel, path):
             ax.set_xlabel(xlabel)
             ax.set_ylabel("net sleep [% of cell-steps]")
             ax.grid(alpha=0.3)
-    axes[0, 0].legend(fontsize=6)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=8, frameon=False)   # below the panels
     sc.prepare(path)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(path, dpi=150)
     plt.close(fig)
     print(f"Saved {path}")
