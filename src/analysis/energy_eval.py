@@ -12,10 +12,8 @@ are listed in order of "progression": each one adds something to the previous.
     point / target             estimate = STID forecast / tau: the cheapest level whose capacity covers it
                                (tau < 1 = utilisation target: the plain operator rule, no calibration, no guarantee)
     bound (level margin)       estimate = forecast + ADDITIVE conformal margin of its predicted-level decile (eps):
-                               marginal coverage guarantee (the method used so far)
-    bound (relative margin)    estimate = forecast + max(forecast, --rel_floor) * q, q = conformal quantile of the
-                               relative error (y - forecast) / max(forecast, --rel_floor) in the decile (eps):
-                               the same guarantee with a margin proportional to the forecast
+                               marginal coverage guarantee (the adopted method). A relative margin was tested and
+                               discarded: see discarded/README.md
     optimal (oracle)           the best level sequence knowing the true activity, by dynamic programming:
                                a lower bound on the cost of ANY policy with the same levels and assumptions
 
@@ -37,8 +35,8 @@ Saved in --out_dir (default results/costs/energy):
     energy_policies.csv          every policy and parameter: energy %, unmet %, switching, coverage, J for each lam
     energy_optimal.csv           the optimum for each lam
     energy_frontier_h<min>.png   unmet % vs energy %, one panel per scenario
-    energy_cell_coverage.csv     coverage of EVERY cell (distribution and by activity decile of the cell) for the two
-                                 conformal margins (eps 0.1, 0.05, 0.02) and the utilisation target (tau 1.0, 0.8, 0.6)
+    energy_cell_coverage.csv     coverage of EVERY cell (distribution and by activity decile of the cell) for the
+                                 conformal margin (eps 0.1, 0.05, 0.02) and the utilisation target (tau 1.0, 0.8, 0.6)
     energy_cell_coverage_h<min>.png   per-cell coverage by activity decile
     energy_sensitivity.csv       (with --sensitivity) one row per variant, scenario, lam and family
 
@@ -60,11 +58,10 @@ import numpy as np
 
 import energy_model as em
 import schedule_conformal as sc
-from conformal_eval import N_BINS, conf_q
+from conformal_eval import N_BINS
 
-FAMILIES = ("point / target", "bound (level margin)", "bound (relative margin)")
-COLORS = {"point / target": "tab:orange", "bound (level margin)": "tab:red",
-          "bound (relative margin)": "tab:green", "optimal (oracle)": "black"}
+FAMILIES = ("point / target", "bound (level margin)")
+COLORS = {"point / target": "tab:orange", "bound (level margin)": "tab:red", "optimal (oracle)": "black"}
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("sleep_frac", 0.05), ("sleep_frac", 0.2), ("cap_headroom", 1.0), ("cap_headroom", 1.5),
                ("kappa_wh", 0.0), ("kappa_wh", 300.0)]
@@ -85,8 +82,6 @@ def parse_all(argv=None):
     ap.add_argument("--cap_headroom", type=float, default=1.2, help="capacity of a fully on cell = headroom x quantile")
     ap.add_argument("--sleep_frac", type=float, default=0.1, help="capacity of an asleep cell / full capacity")
     ap.add_argument("--kappa_wh", type=float, default=100.0, help="Wh per full wake-up (sleep -> all chains on)")
-    ap.add_argument("--rel_floor", type=float, default=1.0,
-                    help="a.u.; forecasts below it use it as scale of the relative margin (avoids dividing by ~0)")
     ap.add_argument("--eps_grid", type=float, nargs="*",
                     default=[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002],
                     help="violation rates of the conformal margins (0.5 = median; the first run stopped at 0.5 and 0.01, "
@@ -111,12 +106,6 @@ def scenarios(args):
     return {"on/off": [0, args.n_trx], "partial": partial}
 
 
-def relative_table(c, cal, eps, floor):
-    """Per-decile conformal quantile of the relative error (y - forecast) / max(forecast, floor)."""
-    rel = c.res_c / np.maximum(cal["pred"], floor)
-    return np.array([conf_q(rel[c.lb_c == b], eps) for b in range(N_BINS)])
-
-
 def policy_estimates(cal, ev, args):
     """(family, parameter, estimate [windows, cells]) of every policy that is swept."""
     c = sc.Calib(cal, ev, args)
@@ -125,9 +114,6 @@ def policy_estimates(cal, ev, args):
         yield FAMILIES[0], tau, pred / tau
     for eps in args.eps_grid:
         yield FAMILIES[1], eps, pred + c.table(eps)[c.lb_e]
-    for eps in args.eps_grid:
-        q = relative_table(c, cal, eps, args.rel_floor)
-        yield FAMILIES[2], eps, pred + np.maximum(pred, args.rel_floor) * q[c.lb_e]
 
 
 def coverage_stats(truth, est, busiest):
@@ -139,7 +125,7 @@ def coverage_stats(truth, est, busiest):
 
 
 def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02), tau_list=(1.0, 0.8, 0.6)):
-    """Coverage of EVERY cell for the additive and the relative margin (eps_list) and for the utilisation target
+    """Coverage of EVERY cell for the additive margin (eps_list) and for the utilisation target
     (tau_list). Returns (rows, curves): rows summarise the distribution of the per-cell coverage, curves keep the
     per-cell coverage of each policy with the activity decile of the cell (deciles of the mean activity on val)."""
     truth = ev["truth"]
@@ -148,9 +134,6 @@ def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02), tau_list=(1.0,
     cell_mean = cal["truth"].mean(0)
     decile = np.searchsorted(np.quantile(cell_mean, np.linspace(0, 1, N_BINS + 1)[1:-1]), cell_mean, side="right")
     cases = [(FAMILIES[1], eps, pred + c.table(eps)[c.lb_e], 1 - eps) for eps in eps_list]
-    for eps in eps_list:
-        q = relative_table(c, cal, eps, args.rel_floor)
-        cases.append((FAMILIES[2], eps, pred + np.maximum(pred, args.rel_floor) * q[c.lb_e], 1 - eps))
     cases += [(FAMILIES[0], tau, pred / tau, None) for tau in tau_list]
     rows, curves = [], []
     for fam, param, est, target in cases:
@@ -191,7 +174,7 @@ def figure_cell_coverage(curves, path, eps=0.05):
     xs = np.arange(N_BINS)
     shown = [c for c in curves if c["target"] is not None and abs(c["param"] - eps) < 1e-9]
     shown += [c for c in curves if c["target"] is None and c["param"] == 0.8]
-    colors = {FAMILIES[0]: COLORS[FAMILIES[0]], FAMILIES[1]: COLORS[FAMILIES[1]], FAMILIES[2]: COLORS[FAMILIES[2]]}
+    colors = {FAMILIES[0]: COLORS[FAMILIES[0]], FAMILIES[1]: COLORS[FAMILIES[1]]}
     for c in shown:
         label = f"{c['family']} ({'tau' if c['target'] is None else 'eps'} = {c['param']:g})"
         ax.plot(xs, c["mean"], "o-", color=colors[c["family"]], label=label)
@@ -303,7 +286,7 @@ def figure(pol_rows, opt_rows, args, path):
                ylabel="energy [% of always on, switching included]")
         ax.grid(alpha=0.3)
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=9, frameon=False)
+    fig.legend(handles, labels, loc="lower center", ncol=2, fontsize=9, frameon=False)
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     sc.prepare(path)
     fig.savefig(path, dpi=150)

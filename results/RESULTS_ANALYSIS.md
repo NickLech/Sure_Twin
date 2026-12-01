@@ -193,7 +193,7 @@ Limits: θ, κ and the neighbour-absorption assumption are hypotheses; sleep % i
 
 ## 10. Energy model and partial shutdown (run of 1 Dec 2026)
 
-`src/analysis/energy_model.py`, `energy_eval.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_frontier_h10.png`) and logs `results/logs/energy_eval_h10_2026-12-01.txt`, `energy_eval_h10_sensitivity_2026-12-01.txt`. Horizon 10 min, test set, all 2500 cells.
+`src/analysis/energy_model.py`, `energy_eval.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_frontier_h10.png`; these files contain the adopted policies only) and log `results/logs/energy_eval_h10_2026-12-01.txt`. The run of 1 Dec 2026 also contained a relative conformal margin, which was **discarded** (see below and [`discarded/README.md`](../discarded/README.md)); its full outputs are in `discarded/results/costs/relative_margin/`. Horizon 10 min, test set, all 2500 cells.
 
 **Model.** Each cell is one macro base station with the EARTH linear power model (Auer et al., D2.3, table 8: 6 chains, `P0` 130 W, `dp` 4.7, `P_max` 20 W, `P_sleep` 75 W). A decision is a level = number of active chains. Scenarios: on/off (levels 0 and 6) and partial shutdown (0, 2, 4, 6). Cost `J = lam * unmet % + (1 - lam) * energy %`, energy relative to always on, switching included (100 Wh per full wake-up). The reference is the **optimum knowing the true activity** (dynamic programming); the best parameter of each policy at each `lam` is chosen with hindsight on the test set.
 
@@ -205,27 +205,44 @@ Partial shutdown, `lam` = 0.95 (best parameter of each policy):
 |---|---|---|---|---|---|
 | always on | | 100.00 | 0.011 | 5.010 | 0% |
 | point / utilisation target tau | 0.8 | 82.97 | 0.146 | 4.287 | 85% |
-| additive conformal margin (eps) | 0.05 | 83.67 | 0.141 | 4.317 | 81% |
-| relative conformal margin (eps) | 0.05 | 83.49 | 0.131 | 4.299 | 82% |
+| additive conformal margin (eps), adopted | 0.05 | 83.67 | 0.141 | 4.317 | 81% |
 | optimum (true activity) | | 79.87 | 0.035 | 4.027 | 100% |
 
 "Saving obtained" = (100 - energy %) / (100 - energy % of the optimum). On/off at the same `lam`: optimum 94.4% of the always-on energy, the simple rules 97.0% (54% of the achievable saving); the best rule there is the plain forecast (tau = 1, eps = 0.5), so the margin is not used.
 
 What it shows
 - **Partial shutdown has a much larger potential than on/off:** the optimum uses about 80% of the energy against 94% (lam 0.95), at about the same unmet traffic. The on/off figure depends strongly on the assumed capacity of an asleep cell (optimum 79-95% of the energy when it goes from 20% to 5% of the capacity, lam 0.9); the partial one is more stable (73-81% over all the sensitivity variants, lam 0.9).
-- **The simple rules obtain most of the achievable saving:** 77-91% (lam 0.9), 76-87% (lam 0.95), 57-74% (lam 0.99) in the partial scenario over the 7 sensitivity variants (base, `sleep_frac` 0.05 / 0.2, `cap_headroom` 1.0 / 1.5, `kappa_wh` 0 / 300). The optimum knows the true activity of the next step, so the rest is mostly forecast error that no choice of margin removes.
-- **The three rules are close to each other:** at lam 0.9-0.95 in the base case the difference in J is within 0.7% and in saving obtained within 5 points (up to 7 points in some variants, for example `cap_headroom` 1.0), while the gap to the optimum is 15-20 points. The plain utilisation target is marginally the best in the base case; with `sleep_frac` = 0.2 the margins are marginally better. The conclusion does not change in the 7 variants, but the differences between the three rules are of the size of the variation between variants. With the wider grids (tau up to 1.5, eps from 0.002 to 0.9) the partial results at lam 0.95-0.99 are unchanged, while in the on/off scenario at lam <= 0.95 the margins become marginally better than the target in several variants (for example `sleep_frac` 0.05, lam 0.95: 59% against 47%).
-- **The relative margin improves on the additive one only for the busiest cells.** At the same eps it uses a little less energy (83.49 against 83.67%) and has less unmet traffic (0.131 against 0.141%), and the 5 busiest cells reach the target: 95.9% against 86.5% (eps 0.05, target 95%), 92.0 against 80.1% (eps 0.1), 98.3 against 92.0% (eps 0.02). Over **all 2500 cells** the two are almost the same (table below).
-- **Coverage of every cell** (eps 0.05, target 95%; deciles of the mean activity of the cell, 0 = quietest):
+- **The simple rules obtain most of the achievable saving:** 77-91% (lam 0.9), 76-87% (lam 0.95), 57-73% (lam 0.99) in the partial scenario over the 7 sensitivity variants (base, `sleep_frac` 0.05 / 0.2, `cap_headroom` 1.0 / 1.5, `kappa_wh` 0 / 300). The optimum knows the true activity of the next step, so the rest is mostly forecast error that no choice of margin removes.
+- **The rules are close to each other:** at lam 0.9-0.95 in the base case the difference in J is within 0.7% and in saving obtained within 5 points (up to 7 points in some variants, for example `cap_headroom` 1.0), while the gap to the optimum is 15-20 points. The plain utilisation target is marginally the best in the base case; with `sleep_frac` = 0.2 the margins are marginally better. The conclusion does not change in the 7 variants, but the differences between the rules are of the size of the variation between variants. With the wider grids (tau up to 1.5, eps from 0.002 to 0.9) the partial results at lam 0.95-0.99 are unchanged, while in the on/off scenario at lam <= 0.95 the margins become marginally better than the target in several variants (for example `sleep_frac` 0.05, lam 0.95: 59% against 47%).
+- **A relative conformal margin (proportional to the forecast) was tested and discarded.** At the same eps it used about the same energy (83.49 against 83.67%) and unmet traffic (0.131 against 0.141%) and, over all cells, the same coverage; it only fixed the 5 busiest cells (95.9% against 86.5% at eps 0.05). It is not worth a second kind of margin: the additive margin per level stays (`discarded/README.md`).
+- **Coverage of every cell** (eps 0.05, target 95%; deciles of the mean activity of the cell, 0 = quietest; the relative margin gave the same, see `discarded/results/costs/relative_margin/energy_cell_coverage.csv`):
 
 | Policy | all values | worst cell | 1st percentile | 10th percentile | cells > 5 pt below target | decile 0 | decile 5 | decile 9 |
 |---|---|---|---|---|---|---|---|---|
 | additive margin | 96.3% | 81.2% | 88.1% | 92.8% | 2.7% | 95.2% | 96.4% | 96.0% |
-| relative margin | 96.2% | 81.9% | 87.9% | 92.8% | 2.7% | 94.5% | 96.3% | 96.8% |
 | utilisation target (tau = 0.8) | 94.4% | 46.4% | 80.5% | 89.1% | - | 88.5% | 95.1% | 96.5% |
 
-  Both margins reach the target on average in every activity decile, but about 2.7% of the cells (about 67) are more than 5 points below it and the worst cell covers 82%: the guarantee is marginal, not per cell. The relative margin moves a little coverage from the quietest decile to the busiest one and is better in the tail only at eps 0.02 (worst cell 91.3 against 87.7%). The utilisation target is much worse on the quiet cells (decile 0: 88.5%, worst cell 46%) because it has no floor for forecasts close to zero, which the conformal margins have (`--rel_floor`, and the additive margin is not proportional). On coverage the conformal margins are therefore clearly better than the plain target, and the relative one is not better than the additive one over all cells.
+  The additive margin reaches the target on average in every activity decile, but about 2.7% of the cells (about 67) are more than 5 points below it and the worst cell covers 82%: the guarantee is marginal, not per cell. The utilisation target is much worse on the quiet cells (decile 0: 88.5%, worst cell 46%) because it has no floor for forecasts close to zero, which the conformal margins have (`--rel_floor`, and the additive margin is not proportional). On coverage the conformal margin is therefore clearly better than the plain target.
 - **The utilisation target has no guarantee:** at its best parameter the coverage is 94.4% overall and 89.1% at the 10th percentile over cells.
 - **At very high lam** (>= 0.995) the margins cannot reach the unmet traffic of the target rule (0.050 against 0.012% at lam 0.999, J 0.137 against 0.108): there the share of saving of the margins is higher but energy alone hides the cost in unmet traffic.
 
 Limits: the assumptions above are not measured and sleep % / energy % are model outputs, not measurements; the best parameters are chosen with hindsight on the test set (4.9 days); the optimum has perfect foresight, so it is not reachable by any causal policy; with the wider grids the best parameter is at the edge only at the extremes of lam (lam 0.5: tau 1.5 and eps 0.9; lam >= 0.995: eps 0.002), outside the range of interest; only horizon 10 min was run.
+
+### 10.1 Which cells are under-covered and why (`cell_diagnosis.py`, eps 0.05, run of 1 Dec 2026)
+
+68 of the 2500 cells (2.7%) cover more than 5 points below the 95% target on test with the additive margin (the relative margin, discarded, had 68 too, 49 of them the same). The analysis was run on 1 Dec 2026 with both margins: the files are in `discarded/results/costs/relative_margin/` (`cell_diagnosis_h10.csv` and `.png`, log `discarded/results/logs/cell_diagnosis_h10_2026-12-01.txt`); the current `cell_diagnosis.py` uses the additive margin only and must be run again to regenerate them in `results/costs/energy/`.
+
+| | low cells (median) | other cells (median) | Spearman with the coverage of the cell |
+|---|---|---|---|
+| forecast error WAPE, test | 0.185 | 0.095 | -0.74 |
+| under-forecast bias / mean, test | 0.060 | 0.013 | -0.72 |
+| variability CV, test | 0.67 | 0.36 | -0.26 |
+| burstiness (p99 / median), test | 3.2 | 1.9 | -0.46 |
+| mean activity, test | 26.6 | 75.4 | +0.05 |
+
+- **The problem is a property of the cell, not noise or a shift:** the coverage of a cell on val (calibration, in sample) and on test have a Spearman correlation of +0.84 (+0.83 with the discarded relative margin); the low cells already cover only 89% on val. The share of the misses by day of the test is the same as for the other cells.
+- **Cause:** the low cells have about twice the forecast error of the other cells (WAPE 0.185 against 0.095) and a systematic under-forecast (a bias of +6% of their mean activity on test and +4% on val, against +1.3% for the other cells; 99% of them have a positive bias). The margin is calibrated per level decile, so it fits the typical cell of the decile and is too small for the cells with larger error. The activity level does not explain it (Spearman about 0.1): of the 68 low cells 23 are in the quietest decile, 16 in decile 2, 11 in the busiest (decile 9) and the rest in deciles 3-7.
+- **They are clustered in space** (assuming that the columns are a 50 x 50 grid in row-major order, which is plausible: the log-activity of horizontal neighbours has correlation 0.93 against -0.04 for random pairs): 39% of the neighbours of a low cell are low, against 2.7% for all cells. The 68 cells form 24 clusters of 8 neighbours (largest sizes 12, 8, 7, 6; 11 isolated cells). 50 of them (74%) are in rows 35-49, which hold 30% of all the cells; they are only mildly more frequent within 3 cells of the border of the grid (32% against 23%), and sit at a median distance of 21 grid cells from the 10 busiest cells against 16 for all cells. They are low-activity zones in the lower part of the grid where the model under-forecasts; the reason (position, land use) is not verified.
+- **Hours:** weak signal only: the misses of the low cells are slightly more frequent at 18-20 h and less at night than those of the other cells (5-6% per hour at most).
+
+Consequence: calibrating by the level of the forecast is not enough for these zones. Candidate fixes, not tested: a margin scaled by the error of the cell estimated on val (the persistence of 0.84 suggests it would capture most of it), a per-cell bias correction, or a calibration group that includes the zone. The relative margin (discarded) does not solve it either.

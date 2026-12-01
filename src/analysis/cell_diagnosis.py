@@ -1,9 +1,9 @@
 """
 Which cells are under-covered, and why? (diagnosis of the per-cell coverage of the conformal margins)
 
-energy_eval.py shows that the conformal margins reach the target on average in every activity decile, but a few
+energy_eval.py shows that the conformal margin reaches the target on average in every activity decile, but a few
 percent of the cells cover 5 points or more BELOW the target (eps = 0.05: about 2.7 % of the cells, the worst one
-at 82 %). This script characterises those cells for the additive and the relative margin (energy_eval.py):
+at 82 %). This script characterises those cells for the additive level margin (the adopted one):
 
   - per-cell features: activity (val and test), shift test/val, forecast error (WAPE), bias, variability (CV),
     share of zeros, burstiness (p99 / median), share of the misses on the busiest day of the test;
@@ -30,11 +30,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-import energy_eval as ee
 import schedule_conformal as sc
 from conformal_eval import N_BINS
 
-KINDS = ("additive", "relative")
+KINDS = ("additive",)
 
 
 def parse_all(argv=None):
@@ -42,7 +41,6 @@ def parse_all(argv=None):
     ap.add_argument("--out_dir", default="results/costs/energy")
     ap.add_argument("--eps", type=float, default=0.05, help="violation rate of the margins (0.05 = 95 %% target)")
     ap.add_argument("--low_gap", type=float, default=0.05, help="a cell is 'low' if its coverage < target - gap")
-    ap.add_argument("--rel_floor", type=float, default=1.0, help="a.u., floor of the relative margin")
     ap.add_argument("--grid_side", type=int, default=0,
                     help="side of the square grid of the cells for the spatial check (0 = skip; 50 for 2500 cells)")
     own, rest = ap.parse_known_args(argv)
@@ -52,13 +50,10 @@ def parse_all(argv=None):
 
 
 def estimates(cal, ev, args):
-    """{kind: (cal estimate, ev estimate)} of the additive and relative margin at eps."""
+    """{kind: (cal estimate, ev estimate)} of the additive level margin at eps."""
     c = sc.Calib(cal, ev, args)
-    q_rel = ee.relative_table(c, cal, args.eps, args.rel_floor)
     q_add = c.table(args.eps)
-    return {"additive": (cal["pred"] + q_add[c.lb_c], ev["pred"] + q_add[c.lb_e]),
-            "relative": (cal["pred"] + np.maximum(cal["pred"], args.rel_floor) * q_rel[c.lb_c],
-                         ev["pred"] + np.maximum(ev["pred"], args.rel_floor) * q_rel[c.lb_e])}, c
+    return {"additive": (cal["pred"] + q_add[c.lb_c], ev["pred"] + q_add[c.lb_e])}, c
 
 
 def spearman(a, b):
@@ -148,9 +143,6 @@ def print_report(r, args):
             frac_nb = nb[grid].sum() / max(cnt[grid].sum(), 1)
             print(f"spatial check (assumes a {side}x{side} row-major grid): neighbours of a low cell that are low "
                   f"{100 * frac_nb:.1f}% (all cells {100 * low.mean():.1f}%)")
-    a, b = r["low"]["additive"], r["low"]["relative"]
-    print(f"\nlow cells in both margins: {int((a & b).sum())} (additive only {int((a & ~b).sum())}, "
-          f"relative only {int((~a & b).sum())})")
 
 
 def save_csv(r, args, path):
@@ -172,7 +164,7 @@ def save_csv(r, args, path):
 
 
 def figure(r, args, path):
-    k = "relative"
+    k = "additive"
     low = r["low"][k]
     ct, cv = 100 * r["cov"][k]["t"], 100 * r["cov"][k]["v"]
     fig, axes = plt.subplots(2, 2, figsize=(11, 8))
