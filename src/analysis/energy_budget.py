@@ -27,7 +27,8 @@ def main():
     pol, opt = read("energy_policies.csv"), read("energy_optimal.csv")
     rows = []
     for scen in dict.fromkeys(r["scenario"] for r in pol):
-        print(f"\n== {scen} (energy % of always on, parameter, unmet %)")
+        on = next(r for r in pol if r["scenario"] == scen and r["family"] == "always on")
+        print(f"\n== {scen} (energy % of always on, parameter, unmet %; always on has {on['unmet_%']:.3f}% unmet)")
         print(f"{'unmet <=':>9s} {'point / target':>26s} {'bound (level margin)':>26s} {'optimum (lam grid)':>22s}")
         for b in args.budgets:
             cells = []

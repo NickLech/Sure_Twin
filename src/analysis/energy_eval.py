@@ -3,9 +3,10 @@ Energy and QoS of simple decision rules against the best possible one, with a po
 
 For every cell the decision is a LEVEL = number of active transceiver chains (see energy_model.py: 0 = asleep ...
 N_TRX = fully on). Power: a step plus a segment growing up to the maximum (--power_model earth, the default,
-realistic) or proportional to the load from the origin (--power_model ideal). Two scenarios use the same cells and costs:
-    on/off     levels (0, N_TRX)             global on/off
-    partial    levels --levels_partial       partial shutdown (default 0 2 4 6)
+realistic) or proportional to the load from the origin (--power_model ideal). 
+    partial    levels --levels_partial       partial shutdown (default 1 2 3 4 5 6): the cell is never switched
+                                             off, so it keeps coverage and no neighbour has to absorb its traffic
+    on/off     levels (0, N_TRX)             global on/off, only with --with_onoff (it needs --sleep_frac)
 
 Policies (causal, per cell; estimate = what the policy believes the activity of the next step will be). They
 are listed in order of "progression": each one adds something to the previous.
@@ -26,11 +27,18 @@ obtains: (100 - energy_%) / (100 - energy_% of the optimum), which is easier to 
 Coverage columns of every policy (in energy_policies.csv): coverage_% over all values, cell_cov_p10_% = 10th
 percentile over cells of the per-cell coverage, busiest5_cov_% = mean coverage of the 5 busiest cells.
 
-ASSUMPTIONS (not measured, all are options): each cell is one macro site with the EARTH parameters;
-capacity of a fully on cell = --cap_headroom x the --cap_q quantile of its own activity on the calibration
-split; capacity of an asleep cell (traffic absorbed by neighbours) = --sleep_frac x that capacity; waking up
-costs --kappa_wh per full wake-up. Results depend on them: --sensitivity repeats the comparison varying one
-assumption at a time (sleep_frac, cap_headroom, kappa_wh, p_sleep, and p0 with p_sleep together) and writes energy_sensitivity.csv.
+CHOICES (each one follows a rule, none is tuned; the options change them):
+  - power: step + segment of EARTH (default) and, as a second anchor, the fixed/sleep ratios of Golard et al. 2024
+    (--sensitivity); --power_model ideal is the limit case without fixed power;
+  - levels: the cell is never switched off (partial shutdown), capacity proportional to the active chains;
+  - capacity of a fully on cell = the maximum of its own activity on the calibration split (--cap_headroom 1.0 x
+    the --cap_q 1.0 quantile): the cell is sized on its observed peak;
+  - wake-ups cost nothing in energy (--kappa_wh 0: no value is measured); wakeups_day reports how often the level
+    rises. --kappa_wh 100 / 300 are run as sensitivity variants;
+  - activity is taken as proportional to load (the dataset has nothing else) and a cell is one macro site.
+--sensitivity repeats the comparison for cap_headroom 1.2 / 1.5, kappa_wh 100 / 300 and two other fixed/sleep
+power ratios, and writes energy_sensitivity.csv. The operating point is a LIMIT ON UNMET TRAFFIC read with
+energy_budget.py, not a weight; lam only defines the optimum (it is its Lagrange multiplier).
 
 Saved in --out_dir (default results/costs/energy for earth, results/costs/energy_ideal for ideal):
     energy_policies.csv          every policy and parameter: energy %, unmet %, switching, coverage, J for each lam
@@ -64,8 +72,8 @@ from conformal_eval import N_BINS
 FAMILIES = ("point / target", "bound (level margin)")
 COLORS = {"point / target": "tab:orange", "bound (level margin)": "tab:red", "optimal (oracle)": "black"}
 # one-at-a-time variants of the assumptions: (option, value)
-SENSITIVITY = [("sleep_frac", 0.05), ("sleep_frac", 0.2), ("cap_headroom", 1.0), ("cap_headroom", 1.5),
-               ("kappa_wh", 0.0), ("kappa_wh", 300.0),
+SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
+               ("kappa_wh", 100.0), ("kappa_wh", 300.0),
                ("p_sleep", 52.0),                       # sleep share 0.23 instead of 0.33, fixed share unchanged
                ("p0, p_sleep", (80.0, 40.0))]           # fixed share 0.46 and sleep share 0.23 (Golard et al. 2024)
 
@@ -78,17 +86,23 @@ def parse_all(argv=None):
     ap.add_argument("--power_model", choices=["earth", "ideal"], default="earth",
                     help="earth: step + segment (EARTH values, realistic); ideal: power proportional to the load from "
                          "the origin (P0 = 0, P_sleep = 0). --n_trx, --p_max, --p0, --dp, --p_sleep set the values")
-    ap.add_argument("--levels_partial", type=int, nargs="*", default=[0, 2, 4, 6],
-                    help="levels (active chains) of the partial scenario; 0 and n_trx are added if missing")
+    ap.add_argument("--levels_partial", type=int, nargs="*", default=[1, 2, 3, 4, 5, 6],
+                    help="levels (active chains) of the partial scenario; n_trx is added if missing. The default never "
+                         "switches the whole cell off (it keeps coverage), so no neighbour absorbs its traffic")
+    ap.add_argument("--with_onoff", action="store_true",
+                    help="also run the global on/off scenario (levels 0 and n_trx): it needs --sleep_frac, the share of "
+                         "the capacity that an asleep cell still serves (default 0: nothing, the neighbours are not assumed)")
     ap.add_argument("--n_trx", type=int, default=6)
     ap.add_argument("--p_max", type=float, default=20.0, help="W, max RF output power per chain")
     ap.add_argument("--p0", type=float, default=130.0, help="W, active chain at zero load")
     ap.add_argument("--dp", type=float, default=4.7, help="slope of the load-dependent power")
     ap.add_argument("--p_sleep", type=float, default=75.0, help="W, sleeping chain")
     ap.add_argument("--cap_q", type=float, default=1.0, help="quantile of the cell's activity (calibration split)")
-    ap.add_argument("--cap_headroom", type=float, default=1.2, help="capacity of a fully on cell = headroom x quantile")
-    ap.add_argument("--sleep_frac", type=float, default=0.1, help="capacity of an asleep cell / full capacity")
-    ap.add_argument("--kappa_wh", type=float, default=100.0, help="Wh per full wake-up (sleep -> all chains on)")
+    ap.add_argument("--cap_headroom", type=float, default=1.0, help="capacity of a fully on cell = headroom x quantile (1.0: sized on the observed peak)")
+    ap.add_argument("--sleep_frac", type=float, default=0.0, help="capacity of an asleep cell / full capacity (only level 0)")
+    ap.add_argument("--kappa_wh", type=float, default=0.0,
+                    help="Wh per full wake-up (all chains). Default 0: no value is measured, the number of level increases "
+                         "per day (wakeups_day) is reported instead")
     ap.add_argument("--eps_grid", type=float, nargs="*",
                     default=[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002],
                     help="violation rates of the conformal margins (0.5 = median; the first run stopped at 0.5 and 0.01, "
@@ -96,7 +110,7 @@ def parse_all(argv=None):
     ap.add_argument("--tau_grid", type=float, nargs="*",
                     default=[1.5, 1.3, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2],
                     help="utilisation targets; tau > 1 accepts a capacity below the forecast (the first run stopped at 1.0)")
-    ap.add_argument("--lams", type=float, nargs="*", default=[0.5, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999],
+    ap.add_argument("--lams", type=float, nargs="*", default=[0.5, 0.8, 0.9, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995, 0.999],
                     help="weight of unmet in J (energy % is about 100 times larger than unmet %: lam must be high)")
     ap.add_argument("--sensitivity", action="store_true",
                     help="also repeat the comparison changing one assumption at a time (see SENSITIVITY)")
@@ -117,8 +131,10 @@ def make_power(args):
 
 
 def scenarios(args):
-    partial = sorted(set(args.levels_partial) | {0, args.n_trx})
-    return {"on/off": [0, args.n_trx], "partial": partial}
+    out = {"partial": sorted(set(args.levels_partial) | {args.n_trx})}
+    if args.with_onoff:
+        out = {"on/off": [0, args.n_trx], **out}
+    return out
 
 
 def policy_estimates(cal, ev, args):

@@ -23,7 +23,7 @@ A LEVEL k is the number of active chains (0 = the whole cell asleep, N_TRX = ful
     power  = k * (P0 + dp * P_max * rho_k) + (N_TRX - k) * P_sleep,   rho_k = min(1, y / cap_k)
     cap_k  = cap_full * k / N_TRX          capacity [a.u.] of the level, in the units of the activity index y
 
-Level 0 has power N_TRX * P_sleep and a residual capacity theta: its traffic is assumed to be absorbed by the
+Level 0 (only if requested) has power N_TRX * P_sleep and a residual capacity theta: its traffic is assumed to be absorbed by the
 neighbouring cells up to theta (as in costs.py); the extra load of the neighbours is NOT charged (assumption).
 Global on/off is the case with levels (0, N_TRX); partial shutdown has intermediate levels.
 
