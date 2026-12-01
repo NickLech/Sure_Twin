@@ -12,7 +12,7 @@ Short summary of where the project stands. Details: [`README.md`](README.md), [`
 | Uncertainty | Split conformal, calibrated on val, evaluated on test | The point forecast (coverage 52%) and the Gaussian bound from the ensemble spread (57-62%) are not safe upper bounds |
 | Conditioning | One margin per decile of the predicted level (Mondrian) | A global margin covers 0.67 to 0.999 depending on the level; per decile it is uniform (0.905-0.924 at 90%) and cheaper at 95-99% |
 | Time-of-day schedule | 90% coverage 9-18 h, 75% otherwise, margins calibrated **per period** | One policy that matches the best fixed level in each band; switching only eps on whole-day margins does not hold the target per band |
-| Horizon and window | 10 min, 9-18 h | Horizon: clear-cut (J worse at 20 and 30 min). Window: marginal (differences ≤ 0.07 in J) |
+| Horizon and window | 10 min, 9-18 h | Horizon: clear-cut (J worse at 20 and 30 min). Window: marginal (differences ≤ 0.07 in J). Confirmed on val only with a 3-fold blocked selection (`schedule_select_val.py`, `results/final_metrics/selection_val/`) |
 | Sleep-cost layer | Threshold rule `estimate < theta`, wake-ups, dwell time, wake-up cost kappa | Turns the bound into sleep rate vs unmet traffic. At theta = median: STID point sleeps 51.6% with 0.07% unmet; the level margin cuts unmet to 0.02% for about 4 points of sleep. STID switches about 2.5x less than naive predictors, so it gives the highest net sleep |
 
 Chosen configuration at 10 min, 9-18 h (test): unmet 1.06% / over-provisioning 16.6% in the window, 2.62% / 9.08% outside.
@@ -32,7 +32,7 @@ In almost every case the extra complexity gave a negligible gain.
 ## 3. Known problems
 
 **Method**
-- **Selection on the test set.** Horizon, window and the λ sweep were compared on test. Calibration is on val, selection is not. The choice is unlikely to change (tiny differences), but the reported test numbers are slightly optimistic.
+- **Selection.** Horizon and window were first compared on test; the choice was then redone on val only (3 contiguous folds of about 1.6 days, margins calibrated on the other folds with a 24 h gap) and gave the same result, so the reported test numbers are not biased by it. Limits: with 3 short folds the window is not distinguishable from noise (9-19 and 8-21 are slightly cheaper in one fold); the λ sweep is descriptive, computed on test, and not used to choose.
 - **Short test, dependent data.** About 4.9 days (Tue-Sat), no holidays or events; windows and cells are strongly correlated, so the conformal guarantee is only approximate and the 99% results rest on few tail events.
 - **Marginal coverage only.** Checked per level, hour and day, never per cell.
 - **No energy.** Sleep %, unmet and over-provisioning are proxies; theta, kappa and the neighbour-absorption assumption are not measured.
@@ -49,8 +49,7 @@ Fixed on 30 Nov 2026: all outputs now live under `results/` (and `discarded/resu
 
 ## 4. Possible next steps
 
-1. **Make the selection clean:** redo the choice of horizon and window on val (or on a part of it) and keep the test for the final check only.
-2. **Robustness:** stress test on modified days (burst, noise, time shift); coverage per cell or group of cells; check that excluding cells 858 and 808 does not change the conclusions.
-3. **Energy:** find or build a traffic-to-power model so that sleep % and margins become energy; this also fixes realistic values of theta and kappa.
-4. **Decide the operating point:** with an energy model, choose λ (or eps per band) from the real cost of unmet traffic against wasted capacity, and decide whether the margin is needed for the sleep decision at all (it costs about 4 points of sleep for 0.05 points of unmet).
-5. **Later:** more data (holidays, events) and online recalibration against drift.
+1. **Robustness:** stress test on modified days (burst, noise, time shift); coverage per cell or group of cells; check that excluding cells 858 and 808 does not change the conclusions.
+2. **Energy:** find or build a traffic-to-power model so that sleep % and margins become energy; this also fixes realistic values of theta and kappa.
+3. **Decide the operating point:** with an energy model, choose λ (or eps per band) from the real cost of unmet traffic against wasted capacity, and decide whether the margin is needed for the sleep decision at all (it costs about 4 points of sleep for 0.05 points of unmet).
+4. **Later:** more data (holidays, events) and online recalibration against drift.

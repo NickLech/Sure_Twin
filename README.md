@@ -87,6 +87,7 @@ Sure_Twin/
     ├── tables/               schedule_margins.json (not committed; created by schedule_conformal.py)
     ├── final_metrics/        unmet / over-provisioning / weighted cost J of the schedule
     │   ├── horizons_windows/     3 horizons x 3 windows: chosen configuration, README
+    │   ├── selection_val/        choice of horizon and window on val only (3 folds)
     │   └── lam_sweep_h10_w9-18/  10 min, window 9-18 only, with the lambda sweep
     ├── costs/                sleep costs
     │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
@@ -207,6 +208,11 @@ python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_
 - `schedule_conformal.py`: coverage 90% inside a daytime window and 75% outside it, with margins calibrated separately per period and per predicted-level decile. Defaults: window 8-21 h, `--day_eps 0.10`, `--night_eps 0.25`; the command above uses the chosen window (section 5).
 - `schedule_final_metrics.py`: repeats the comparison for 3 horizons x 3 windows (`--horizons`, `--windows` to restrict, for example `--horizons 1 --windows 9-18`) and writes the results to `results/final_metrics/horizons_windows/` (unmet activity % and over-provisioning %, both dimensionless percentages of total activity). The per-run options of `schedule_conformal.py` (`--horizon`, `--day_start`, `--day_end`) are overridden there.
 - Weighted cost: `schedule_final_metrics.py` adds a third bar chart with `J = lam * unmet + (1 - lam) * over-provisioning` (`lam = 1` only QoS, `lam = 0` only energy) and a `cost_J` column in the CSV. `--lam` is the weight inside the window and `--lam_night` outside it, both in [0, 1]; defaults `1 - day_eps` (0.90) and `1 - night_eps` (0.75), the weights the schedule is calibrated for (a conformal bound at coverage `1 - eps` is the minimiser of J with `lam = 1 - eps`). For the same `lam` everywhere pass it twice, for example `--lam 0.8 --lam_night 0.8`. The cost of 'all hours' combines the two bands with their share of the true activity.
+- Clean selection on val: `schedule_select_val.py` picks horizon and window without loading the test set (3 contiguous blocks of the val split, margins calibrated on the other blocks with a 24 h gap; options `--n_folds`, `--gap_steps`, `--ref_horizon`, `--ref_window`). A candidate replaces the reference only if it is cheaper in every fold. Run it on the cluster, where `MILAN_val` is a link to the data:
+  ```bash
+  python src/analysis/schedule_select_val.py \
+      --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+  ```
 - Lambda sweep: `--lam_sweep` also computes J for `lam` from 0 to 1 (`--lam_points`, default 101) with one `lam` common to every band, and writes `<base>_lamsweep.png`, `schedule_final_metrics_lamsweep.csv` (J on the grid), `..._lamsweep_best.csv` (lam intervals where each approach is the cheapest) and `..._lamsweep_cross.csv` (exact lam where each approach crosses the proposal). It does not return a 'best lam': lam is the relative cost of unmet versus waste, a design choice. It shows for which lam each approach is the cheapest. The second command above runs it on the chosen configuration; pass a different `--out_dir` (`results/final_metrics/lam_sweep_h10_w9-18`), otherwise it overwrites the 3 x 3 results, which have files with the same names.
 
 ### Step 7 - Sleep costs (sleep rate, unmet traffic, wake-ups)
@@ -251,6 +257,7 @@ python src/plotting/plot_concentration.py
 | `busiest_levels.py` | `results/figures/conformal/busiest_levels.png` |
 | `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png`; margin tables in `results/tables/schedule_margins.json` |
 | `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`; with `--lam_sweep --out_dir results/final_metrics/lam_sweep_h10_w9-18`: that folder, plus `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png` |
+| `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
 | `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
 | `schedule_net_savings.py` | `results/costs/net_savings/` (`net_savings.csv`, `net_savings_h<min>.png`) |
 | `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
@@ -264,7 +271,7 @@ Save the console output of an analysis run under `results/logs/` (for example `p
 
 ## 5. Chosen configuration
 
-**Horizon 10 min, window 9-18 h** (90% coverage inside the window, 75% outside), approach *scheduled, calibrated per period*. Motivation, full table (unmet, over-provisioning and weighted cost J) and limitations: [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md). Adding the weighted cost J does not change the choice.
+**Horizon 10 min, window 9-18 h** (90% coverage inside the window, 75% outside), approach *scheduled, calibrated per period*. Motivation, full table (unmet, over-provisioning and weighted cost J) and limitations: [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md). Adding the weighted cost J does not change the choice. The choice was also checked on the val split only (3-fold blocked cross-validation, `schedule_select_val.py`, see step 6): same result.
 
 ---
 
