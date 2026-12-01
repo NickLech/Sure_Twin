@@ -160,7 +160,9 @@ def main():
     ax_w.plot(xs, mean_all, color="tab:orange", lw=1.6, ls="--",
               label=f"mean of {n_days} days ({all_names})")
     ax_w.set_title(f"weekdays ({wd_names}) vs all days ({all_names})", fontsize=10)
-    ax_w.legend(fontsize=8, loc="best")
+    handles, labels = ax_w.get_legend_handles_labels()
+    unique = dict(zip(labels, handles))                 # one legend entry per label
+    ax_w.legend(unique.values(), unique.keys(), fontsize=8, loc="best")
 
     for ax in (ax_a, ax_w):
         ax.set_xlim(0, 24)

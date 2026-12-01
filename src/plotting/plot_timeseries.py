@@ -124,7 +124,7 @@ def main():
                      f"MAE {cell_mae[j]:.1f} (h={args.horizon}, all evaluated windows; values in a.u.)",
                      fontsize=10, pad=14)
         clock_axis(ax, x, tod0, dow0)  # clock labels on EVERY panel
-    axes[-1, 0].set_xlabel("time (clock) - gaps = windows dropped by the last-batch fix")
+    axes[-1, 0].set_xlabel("time (clock)")
     plt.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.out, dpi=150)

@@ -6,7 +6,7 @@ True vs prediction vs conformal upper bound ("conformal by level"), same style a
   red    = prediction + conformal margin by level (upper bound)
 
 Two files are saved (default folder results/figures/conformal/):
-  confident_pred.png    busiest / median / quietest cell (one panel each, own y-axis)
+  confident_pred.png    busiest / median / quiet (5th percentile) cell (one panel each, own y-axis)
   busiest_confident.png the --n_busy busiest cells (default 5), busiest first
 
 Calibration is done on the val split, the plots show the test split (as in conformal_eval.py).
@@ -117,7 +117,7 @@ def draw(ev, up, cells, labels, h_min, eps, start, length, path):
                      f"coverage {ok[:, c].mean():.3f}, mean margin {(up[:, c] - ev['pred'][:, c]).mean():.1f} "
                      f"(h={h_min} min, all evaluated windows; values in a.u.)", fontsize=10, pad=14)
         clock_axis(ax, x, tod0, dow0)
-    axes[-1, 0].set_xlabel("time (clock) - gaps = windows dropped by the last-batch fix")
+    axes[-1, 0].set_xlabel("time (clock)")
     plt.tight_layout()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(path, dpi=150)
@@ -133,8 +133,9 @@ def make_figures(cal, ev, args):
 
     order = np.argsort(ev["truth"].mean(0))              # ascending mean activity
     N = order.size
-    cells = [int(order[-1]), int(order[N // 2]), int(order[0])]
-    draw(ev, up, cells, ["busiest", "median", "quietest"], h_min, args.eps, args.start, args.length, args.out_pred)
+    # the quietest cell has no traffic at all: use the 5th percentile of mean activity instead
+    cells = [int(order[-1]), int(order[N // 2]), int(order[int(0.05 * N)])]
+    draw(ev, up, cells, ["busiest", "median", "quiet (p5)"], h_min, args.eps, args.start, args.length, args.out_pred)
 
     k = min(args.n_busy, N)
     busy = [int(c) for c in order[::-1][:k]]

@@ -118,7 +118,7 @@ def plot(cal, ev, args):
         ax.set_title(f"#{j + 1} busiest (col {c}): mean activity {ev['truth'][:, c].mean():.0f}, MAE {mae:.1f} "
                      f"(h={h_min} min, all evaluated windows; values in a.u.)", fontsize=10, pad=14)
         clock_axis(ax, x, tod0, dow0)
-    axes[-1, 0].set_xlabel("time (clock) - gaps = windows dropped by the last-batch fix")
+    axes[-1, 0].set_xlabel("time (clock)")
     plt.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.out, dpi=150)

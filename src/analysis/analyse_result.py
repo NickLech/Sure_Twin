@@ -301,11 +301,14 @@ def main():
     tod0 = round(test_ts[IN, 0] * 24 * 6) / 6
     dow0 = int(round(test_ts[IN, 1] * 7)) % 7
     order = np.argsort(true[:, 0].mean(0))
-    for node, label in [(order[-1], "busiest"), (order[N // 2], "median"), (order[0], "quietest")]:
+    # the quietest cell has no traffic at all: use the 5th percentile of mean activity instead
+    for node, label in [(order[-1], "busiest"), (order[N // 2], "median"), (order[int(0.05 * N)], "quiet (p5)")]:
         ax[1, 0].plot(xh, true[:, 0, node], label=f"true {label}")
         ax[1, 0].plot(xh, best[:, 0, node], "--", label=f"pred {label}")
-    ax[1, 0].set(title="h=1, all evaluated windows", xlabel="time (clock)")
+    ax[1, 0].set_title("h=1, all evaluated windows", pad=14)
+    ax[1, 0].set_xlabel("time (clock)")
     clock_axis(ax[1, 0], xh, tod0, dow0)
+    ax[1, 0].tick_params(axis="x", labelrotation=90)
     ax[1, 0].legend(fontsize=6)
 
     slot = ((test_ts[IN:IN + S_all, 0] * STEPS_PER_DAY).round().astype(int) % STEPS_PER_DAY)[keep]
@@ -316,9 +319,10 @@ def main():
     ax[1, 1].set_xticks(range(0, STEPS_PER_DAY, 18))
     ax[1, 1].set_xticklabels([f"{s * 10 // 60:02d}:00" for s in range(0, STEPS_PER_DAY, 18)])
 
-    res = (best[:, 0] - true[:, 0]).ravel()[idx]
-    ax[1, 2].hist(res, bins=100)
-    ax[1, 2].set(title=f"residuals h=1 (mean={res.mean():.2f} a.u.)", xlabel="pred - true [a.u.]")
+    res_all = (best[:, 0] - true[:, 0]).ravel()
+    ax[1, 2].hist(res_all[idx], bins=100)     # histogram on the same 20000-point subsample as the scatter
+    ax[1, 2].set(title=f"residuals h=1 (mean over all values = {res_all.mean():.2f} a.u.)",
+                 xlabel="pred - true [a.u.]")
 
     plt.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
