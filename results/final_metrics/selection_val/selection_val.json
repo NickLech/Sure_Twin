@@ -6,8 +6,8 @@
   "lam_window": 0.9,
   "lam_outside": 0.75,
   "reference": "10 min, 9-18 h",
-  "selected": "10 min, 8-21 h",
-  "reason": "cheaper than the reference in every fold (J difference per fold: [0.221, 0.329, 0.353])",
+  "selected": "10 min, 9-18 h",
+  "reason": "horizon 10 min is the cheapest at the reference window; no window cheaper than 9-18 in every fold in both bands: reference kept",
   "summary": [
     {
       "horizon_min": 10,
