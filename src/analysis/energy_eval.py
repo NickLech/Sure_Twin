@@ -30,7 +30,7 @@ ASSUMPTIONS (not measured, all are options): each cell is one macro site with th
 capacity of a fully on cell = --cap_headroom x the --cap_q quantile of its own activity on the calibration
 split; capacity of an asleep cell (traffic absorbed by neighbours) = --sleep_frac x that capacity; waking up
 costs --kappa_wh per full wake-up. Results depend on them: --sensitivity repeats the comparison varying one
-assumption at a time (sleep_frac, cap_headroom, kappa_wh, p0, p_sleep) and writes energy_sensitivity.csv.
+assumption at a time (sleep_frac, cap_headroom, kappa_wh, p_sleep, and p0 with p_sleep together) and writes energy_sensitivity.csv.
 
 Saved in --out_dir (default results/costs/energy for earth, results/costs/energy_ideal for ideal):
     energy_policies.csv          every policy and parameter: energy %, unmet %, switching, coverage, J for each lam
@@ -66,7 +66,8 @@ COLORS = {"point / target": "tab:orange", "bound (level margin)": "tab:red", "op
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("sleep_frac", 0.05), ("sleep_frac", 0.2), ("cap_headroom", 1.0), ("cap_headroom", 1.5),
                ("kappa_wh", 0.0), ("kappa_wh", 300.0),
-               ("p0", 80.0), ("p_sleep", 52.0)]   # fixed share 0.46 / sleep share 0.23 (Golard et al. 2024) instead of 0.58 / 0.33
+               ("p_sleep", 52.0),                       # sleep share 0.23 instead of 0.33, fixed share unchanged
+               ("p0, p_sleep", (80.0, 40.0))]           # fixed share 0.46 and sleep share 0.23 (Golard et al. 2024)
 
 
 def parse_all(argv=None):
@@ -316,8 +317,11 @@ def sensitivity(cal, ev, args):
         a = copy.copy(args)
         a.lams = args.sens_lams
         if name != "base":
-            setattr(a, name, value)
-        label = "base" if name == "base" else f"{name}={value:g}"
+            names = [n.strip() for n in name.split(",")]
+            values = value if isinstance(value, tuple) else (value,)
+            for n, v in zip(names, values):
+                setattr(a, n, v)
+        label = "base" if name == "base" else f"{name}=" + "/".join(f"{v:g}" for v in (value if isinstance(value, tuple) else (value,)))
         print(f"\n--- sensitivity variant: {label} ---")
         pol, opt = run(cal, ev, a)
         for scen in scenarios(a):
