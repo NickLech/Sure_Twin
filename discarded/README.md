@@ -2,7 +2,7 @@
 
 Methods that were implemented and evaluated but are **not part of the final pipeline**, because the gain over the adopted approach is negligible or negative compared with the extra complexity. Code and results are kept together for reproducibility; the layout mirrors the main repository (`src/`, `results/final_metrics/`, `results/costs/`, `results/logs/`).
 
-The adopted approach is *scheduled, calibrated per period* (horizon 10 min, window 9-18 h, 90% coverage in the window, 75% outside, margin per predicted-level decile); see [`../results/final_metrics/horizons_windows/README.md`](../results/final_metrics/horizons_windows/README.md). The sleep-cost layer (`src/analysis/costs.py`, `schedule_costs.py`, `schedule_hysteresis.py`) is part of the adopted pipeline and stays in `src/analysis/`.
+The adopted approach is *scheduled, calibrated per period* (horizon 10 min, window 9-18 h, 90% coverage in the window, 75% outside, margin per predicted-level decile); see [`../results/final_metrics/horizons_windows/README.md`](../results/final_metrics/horizons_windows/README.md). The first sleep-cost layer (`discarded/src/costs.py`, `schedule_costs.py`, `schedule_hysteresis.py`, moved here on 3 Dec 2026) was superseded by the energy model (`src/analysis/energy_*.py`): it assumes that a sleeping cell's traffic is absorbed by the neighbours at no charge and an unmeasured threshold `theta`. It still runs from here (it imports the shared scripts of `src/analysis/` through `sys.path`) and its results stay in `results/costs/sleep_costs/` and `results/costs/hysteresis/`.
 
 All paths below are relative to the repository root.
 

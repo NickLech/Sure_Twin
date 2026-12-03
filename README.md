@@ -73,13 +73,12 @@ Sure_Twin/
 │   ├── data/                 convert_milan_to_basicts.py, make_split_view.py
 │   ├── training/             train_STID.py, eval_split.py
 │   ├── analysis/             analyse_result.py, conformal_eval.py, schedule_conformal.py,
-│   │                         schedule_final_metrics.py, costs.py, schedule_costs.py,
-│   │                         schedule_hysteresis.py, schedule_select_val.py, energy_model.py, energy_eval.py, cell_diagnosis.py
+│   │                         schedule_final_metrics.py, schedule_select_val.py, energy_model.py, energy_eval.py,
+│   │                         energy_budget.py, energy_apriori.py, cell_diagnosis.py
 │   └── plotting/             plot_timeseries.py, plot_signed_error.py, plot_concentration.py,
 │                             plot_confident.py, busiest_levels.py
 ├── scripts/
 │   ├── setup.sh              create .venv and install dependencies
-│   ├── git_update.sh         helper: git add -A, commit "Update", push (stages EVERYTHING not ignored)
 │   └── slurm/                run_train.sh, run_eval.sh (job arrays, seeds 0-9)
 └── results/                  every output of the adopted pipeline
     ├── RESULTS_ANALYSIS.md   written interpretation of the results
@@ -216,12 +215,14 @@ python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_
   ```
 - Lambda sweep: `--lam_sweep` also computes J for `lam` from 0 to 1 (`--lam_points`, default 101) with one `lam` common to every band, and writes `<base>_lamsweep.png`, `schedule_final_metrics_lamsweep.csv` (J on the grid), `..._lamsweep_best.csv` (lam intervals where each approach is the cheapest) and `..._lamsweep_cross.csv` (exact lam where each approach crosses the proposal). It does not return a 'best lam': lam is the relative cost of unmet versus waste, a design choice. It shows for which lam each approach is the cheapest. The second command above runs it on the chosen configuration; pass a different `--out_dir` (`results/final_metrics/lam_sweep_h10_w9-18`), otherwise it overwrites the 3 x 3 results, which have files with the same names.
 
-### Step 7 - Sleep costs (sleep rate, unmet traffic, wake-ups)
+### Step 7 - Sleep costs (first model, superseded by the energy model of Step 8)
+
+The scripts of this step (`costs.py`, `schedule_costs.py`, `schedule_hysteresis.py`) were moved to `discarded/src/` on 3 Dec 2026: they assume that a sleeping cell's traffic is absorbed by the neighbours at no charge and a threshold `theta` that is not measured, assumptions removed from the energy model. They still run from there and their results stay in `results/costs/`; read them as the first model.
 
 ```bash
-python src/analysis/schedule_costs.py --horizons 1 2 3 \
+python discarded/src/schedule_costs.py --horizons 1 2 3 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-python src/analysis/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kappa 6 --dwell 1 3 6 \
+python discarded/src/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kappa 6 --dwell 1 3 6 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
 - Rule (`costs.py`): a cell sleeps when its estimate is below a threshold `theta` [a.u.]; its traffic is assumed to be absorbed by the neighbours, so sleeping is wrong only when the true `y` reaches `theta`. `theta` is a quantile of `y` on val (`--theta_q`, default 0.25 / 0.5 / 0.75, that is about 24 / 70 / 206 a.u.) and is the main assumption.
@@ -351,7 +352,7 @@ Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 
 ---
 
-## 6c. Sleep costs (28 Nov 2026)
+## 6c. Sleep costs (28 Nov 2026; first model, superseded by the energy model of section 10)
 
 Threshold rule of Step 7, test set, all 2500 cells. Numbers at horizon 10 min, `theta` = median of `y` on val (70 a.u.), level margin at eps = 0.10; full grids in `results/costs/sleep_costs/` and `hysteresis/` (dwell 1 = no minimum dwell time). Sleep % is a first-order proxy of the energy saving, not energy.
 

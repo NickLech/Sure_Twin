@@ -21,18 +21,21 @@ Saved in --out_dir (default results/costs/sleep_costs; scripts reusing parse_all
     sleep_frontier_h<min>.png  violations vs cells asleep, one panel per theta
 
 Usage (from the repository root; data/checkpoint options as in schedule_conformal.py):
-    python src/analysis/schedule_costs.py --horizons 1 2 3 \
+    python discarded/src/schedule_costs.py --horizons 1 2 3 \
         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 """
 import argparse
 import csv
 import os
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+# schedule_conformal, conformal_eval, analyse_result stay in src/analysis and are imported by bare name
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 import costs
 import schedule_conformal as sc
 from analyse_result import STEPS_PER_DAY

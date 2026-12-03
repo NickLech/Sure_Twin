@@ -167,9 +167,11 @@ With λ = 0.5 the bound that minimises J is the median (ε = 0.5). Run with `--d
 
 ---
 
-## 9. Sleep costs (run of 28 Nov 2026)
+## 9. Sleep costs (run of 28 Nov 2026; first model, superseded by section 10)
 
-`src/analysis/schedule_costs.py` and `schedule_hysteresis.py`; outputs in `results/costs/sleep_costs/` and `hysteresis/` (the net sleep of the table below is the dwell 1 case of the hysteresis output; the earlier net-savings script was discarded). A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
+This is the first cost model, replaced by the energy model of section 10: it assumes that a sleeping cell's traffic is absorbed by the neighbours at no charge and a threshold θ that is not measured. Its scripts are in `discarded/src/`.
+
+`discarded/src/schedule_costs.py` and `schedule_hysteresis.py`; outputs in `results/costs/sleep_costs/` and `hysteresis/` (the net sleep of the table below is the dwell 1 case of the hysteresis output; the earlier net-savings script was discarded). A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
 
 | Estimate | sleep % | unmet % | wake-ups per cell and day | net sleep %, κ = 6 |
 |---|---|---|---|---|
