@@ -18,7 +18,7 @@ import numpy as np
 
 import metrics_common as mc
 import sys
-# the scripts of src/analysis (schedule_conformal, costs, ...) are imported by bare name
+# schedule_conformal etc. live in src/analysis, costs / schedule_costs / schedule_hysteresis in this folder: all imported by bare name
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 import schedule_conformal as sc
 from conformal_eval import conf_q

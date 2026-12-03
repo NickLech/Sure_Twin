@@ -54,11 +54,11 @@ Result: **10 min and 9-18 h are confirmed** on data that the test set did not in
 
 - Horizon: 10 min is the cheapest in every fold and at every window (J all hours at 9-18: 3.93 at 10 min, 4.24 at 20 min, 4.38 at 30 min).
 - Window: 9-18 has the lowest mean J in both bands, but in the third fold 9-19 and 8-21 are slightly cheaper in the window band (3.408 and 3.419 against 3.438). With 3 folds of about 1.6 days the window differences are not distinguishable from noise, so the reference is kept. As on the test, the window is a marginal choice.
-- The test numbers in the table above are therefore not biased by the selection, apart from the λ sweep, which is descriptive and not used to choose.
+- The test numbers in the table above are therefore not biased by the selection.
 
 ## Limitations
 
 - The differences between the three windows are very small (≤ 0.07 in J at 10 min; 9-18 and 9-19 are practically tied in the window band). The choice of 9-18 is a marginal optimization; the choice of horizon 10 min is clear-cut.
 - J for "all hours" is not shown on purpose: it is not comparable across windows, because changing the window also changes which hours are weighted with λ = 0.90 and which with λ = 0.75 (a wider window looks cheaper only for this reason).
-- λ = 1 − ε is the loss the schedule is designed to minimise, so this comparison is consistent with the method but is not an independent validation. The λ sweep (`../lam_sweep_h10_w9-18/schedule_final_metrics_lamsweep*.csv`, horizon 10 min, window 9-18) shows for which λ the scheduled approach is the cheapest: λ ≥ 0.92 in the window, 0.67 ≤ λ ≤ 0.77 outside the window.
+- λ = 1 − ε is the loss the schedule is designed to minimise, so this comparison is consistent with the method but is not an independent validation.
 - Costs are percentages of the total true activity index (arbitrary units, [a.u.]); they are not energy.

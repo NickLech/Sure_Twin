@@ -21,8 +21,6 @@ Saved (default paths, created if missing):
     results/figures/schedule/schedule_summary.png   coverage and margin per clock hour + margin table
     results/figures/schedule/schedule_busiest.png   busiest cells: true (blue), prediction (orange),
                                                     scheduled bound (red); grey = low-coverage hours
-    results/tables/schedule_margins.json            decile edges + margin tables for run-time use:
-                                                    margin = table[period][decile_of(prediction)]
 
 Usage (from the repository root):
     python src/analysis/schedule_conformal.py --horizon 1 \
@@ -33,7 +31,6 @@ Usage (from the repository root):
 Needs analyse_result.py and conformal_eval.py (same folder).
 """
 import argparse
-import json
 from pathlib import Path
 
 import matplotlib
@@ -71,7 +68,6 @@ def parse_args(argv=None):
     ap.add_argument("--length", type=int, default=None, help="number of time steps (default: all)")
     ap.add_argument("--out", default="results/figures/schedule/schedule_summary.png")
     ap.add_argument("--out_busy", default="results/figures/schedule/schedule_busiest.png")
-    ap.add_argument("--out_json", default="results/tables/schedule_margins.json")
     return ap.parse_args(argv)
 
 
@@ -299,33 +295,12 @@ def figure_busiest(ev, up, args):
     print(f"Saved {args.out_busy}")
 
 
-def save_json(c, tables, args):
-    """Save decile edges and margin tables, ready to use at run time."""
-    q_day, q_night = tables
-    data = {
-        "horizon_min": args.horizon * 10,
-        "window_hours": [args.day_start, args.day_end],
-        "eps_window": args.day_eps, "eps_outside": args.night_eps,
-        "decile_edges": [float(e) for e in c.edges],
-        "margin_window": [float(q) for q in q_day],
-        "margin_outside": [float(q) for q in q_night],
-        "usage": "decile = searchsorted(decile_edges, prediction, side='right'); "
-                 "bound = prediction + margin_<period>[decile]; period = window if the clock time of the "
-                 "forecast target is in [window_hours[0], window_hours[1]) else outside",
-    }
-    prepare(args.out_json)
-    with open(args.out_json, "w") as f:
-        json.dump(data, f, indent=2)
-    print(f"Saved {args.out_json}")
-
-
 def run(cal, ev, args):
     c = Calib(cal, ev, args)
     bounds, tables, keys = build_bounds(c, ev, args)
     report(c, ev, bounds, keys, args)
     figure_summary(c, ev, bounds, tables, keys, args)
     figure_busiest(ev, bounds[K_SCHED], args)
-    save_json(c, tables, args)
 
 
 def main():

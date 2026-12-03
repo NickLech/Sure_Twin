@@ -12,8 +12,13 @@ is wrong only when the true y reaches theta. theta is the single assumption and 
 
 All arrays are [time steps, cells]; the time axis must be in order.
 """
+import os
+import sys
+
 import numpy as np
 
+# schedule_conformal, conformal_eval, analyse_result stay in src/analysis and are imported by bare name
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "analysis"))
 from analyse_result import STEPS_PER_DAY
 
 
