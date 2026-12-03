@@ -1,4 +1,4 @@
-# Results analysis (run of 14 Nov 2026; sections 8-9 updated 27-28 Nov 2026; sections 8.1-8.2 added 1 Dec 2026)
+# Results analysis (run of 14 Nov 2026; sections 8-9 updated 27-28 Nov 2026; section 8.1 added 1 Dec 2026)
  
 What the numbers printed by `analyse_result.py`, `plot_signed_error.py` and `conformal_eval.py` show, and what they do and do not prove.
  
@@ -117,7 +117,7 @@ Not supported (limits)
  
 ## 7. Suggested next steps
  
-1. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 gives sleep rates; a traffic-to-power model (with partial shutdown levels) is still needed to turn them into energy and to fix λ (section 8.2).
+1. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 describes a first sleep model; the energy model of section 10 turns them into energy.
 2. Integrate the sleep-cost layer (section 9) and the weighted cost J (section 8) in one cost.
 3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days is not planned: ordinary days are assumed. Whether to quantify and fix the coverage of the busiest cells is an open decision (see `Current_Status.md`).
 
@@ -150,52 +150,17 @@ Per-cell coverage: the targets (90% / 75%) hold on all cells and windows togethe
 
 `src/analysis/schedule_select_val.py` repeats the comparison on the val split only (3 contiguous folds of about 1.6 days; margins calibrated on the other folds, leaving a 24 h gap; the test set is not loaded). Outputs in `results/final_metrics/selection_val/`. Result: 10 min is the cheapest in every fold; 9-18 has the lowest mean J in both bands, but 9-19 and 8-21 are slightly cheaper in one fold, so the window is not distinguishable from noise and the reference is kept. Details and table: [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md). J "all hours" is not used to compare windows, because a wider window puts more hours at λ = 0.90 and looks cheaper only for that reason.
 
-### 8.2 Baseline at equal weight (50/50)
-
-With λ = 0.5 the bound that minimises J is the median (ε = 0.5). Run with `--day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5` (`results/final_metrics/baseline_5050_h10_w9-18/`, test, all hours):
-
-| Approach | Unmet (%) | Over-provisioning (%) | J (λ = 0.5) |
-|---|---|---|---|
-| STID point | 5.00 | 3.75 | 4.375 |
-| constant margin per period | 5.02 | 3.72 | 4.375 |
-| fixed 50% | 5.05 | 3.69 | 4.374 |
-| scheduled (ε = 0.5) | 5.05 | 3.69 | 4.374 |
-
-- At equal weight all approaches coincide: the conformal margin is about zero and the ensemble mean is already calibrated at the median.
-- The λ sweep (`lam_sweep_h10_w9-18/`, ε fixed at 90% / 75%) shows where the margin pays: the schedule is the cheapest in the window only for λ ≥ 0.92 and outside it for 0.67 ≤ λ ≤ 0.77; at λ = 0.5 the point forecast is the cheapest (J 4.38 against 7.34 for the schedule).
-- The value of the method depends entirely on the relative cost of unmet and wasted capacity, which is not measured: it needs an energy model. 50/50 weights percentages of activity, not money or energy.
-
 ---
 
-## 9. Sleep costs (run of 28 Nov 2026; first model, superseded by section 10)
+## 9. Sleep costs (first model, superseded by section 10)
 
-This is the first cost model, replaced by the energy model of section 10: it assumes that a sleeping cell's traffic is absorbed by the neighbours at no charge and a threshold θ that is not measured. Its scripts are in `discarded/src/`.
-
-`discarded/src/schedule_costs.py` and `schedule_hysteresis.py`; outputs in `results/costs/sleep_costs/` and `hysteresis/` (the net sleep of the table below is the dwell 1 case of the hysteresis output; the earlier net-savings script was discarded). A cell sleeps when its estimate is below a threshold θ (quantile of y on val); its traffic is assumed to be absorbed by the neighbours. Horizon 10 min, θ = median (70 a.u.), level margin at ε = 0.10, test set:
-
-| Estimate | sleep % | unmet % | wake-ups per cell and day | net sleep %, κ = 6 |
-|---|---|---|---|---|
-| oracle (true y) | 51.5 | 0 | 1.99 | 43.2 |
-| STID point | 51.6 | 0.07 | 0.78 | 48.3 |
-| STID + level margin | 47.8 | 0.02 | 0.79 | 44.5 |
-| last value point | 51.5 | 0.08 | 1.99 | 43.2 |
-| seasonal naive point | 50.6 | 0.17 | 1.97 | 42.4 |
-
-What it shows
-- With a threshold rule the unmet traffic is already small without a margin (0.07% of total activity). The level margin cuts it to 0.02% at the price of about 4 points of sleep: the margin is a QoS insurance whose value depends on the (unknown) cost of unmet traffic.
-- STID switches about 2.5 times less than the naive predictors, so it gives the highest net sleep once a wake-up has a cost. With the same minimum dwell time for every predictor (dwell 3 steps) STID point still leads (48.7 against 45.5 for last value).
-- The oracle is not an upper bound on net sleep when κ > 0: it follows every fluctuation and wakes up often.
-- Sleep and risk are concentrated in medium-traffic cells (deciles 3-5 of the cell mean activity).
-- At 30 min the results are the same within about 0.5 points.
-
-Limits: θ, κ and the neighbour-absorption assumption are hypotheses; sleep % is a proxy, not energy. Decision-margin conformal and conformal risk control were tested on top of this layer and gave no meaningful gain (see [`discarded/README.md`](../discarded/README.md)).
-
+The first cost model (threshold θ, neighbours absorbing the traffic of a sleeping cell at no charge, wake-up cost in cell-steps) was replaced by the energy model of section 10, because those assumptions are not measured. Its scripts are in `discarded/src/` and its results are no longer kept.
 
 ---
 
 ## 10. Energy model and partial shutdown (runs of 1-3 Dec 2026)
 
-`src/analysis/energy_model.py`, `energy_eval.py`, `energy_budget.py`, `energy_apriori.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_unmet_budget.csv`, `energy_apriori.csv`, `energy_frontier_h10.png`, `energy_cell_coverage_h10.png`, `energy_apriori_h10.png`) and `results/costs/energy_ideal/`; logs `results/logs/energy_eval_h10_wake_2026-12-01.txt` (base and sensitivity), `energy_eval_h10_ideal_wake_2026-12-01.txt` (ideal power) and `energy_apriori_h10_2026-12-03.txt`. A relative conformal margin was tested and **discarded** (see below and [`discarded/README.md`](../discarded/README.md)). Horizon 10 min, test set, all 2500 cells.
+`src/analysis/energy_model.py`, `energy_eval.py`, `energy_budget.py`, `energy_apriori.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_unmet_budget.csv`, `energy_apriori.csv`, `energy_frontier_h10.png`, `energy_cell_coverage_h10.png`, `energy_apriori_h10.png`) and `results/costs/energy_ideal/`. A relative conformal margin was tested and **discarded** (see below and [`discarded/README.md`](../discarded/README.md)). Horizon 10 min, test set, all 2500 cells.
 
 **Model.** Each cell is one macro base station with 6 transceiver chains. The power follows the shape agreed with the supervisor, a step plus a segment growing up to the maximum (EARTH, Auer et al., D2.3, table 8): an active chain draws `P0` 130 W plus `dp` x `P_max` x load (4.7 x 20 W), a sleeping chain 75 W. A decision is a level = number of active chains (1 to 6: the cell is never switched off, so it keeps coverage and no neighbour absorbs its traffic); the capacity is proportional to the active chains and the capacity of a fully on cell is the maximum of its activity on val. A wake-up costs the woken chains at full power for one 10-min step (224 Wh for a whole cell, charged per chain); decreases are free. Energy is relative to always on, switching included. The reference is the **optimum knowing the true activity** (dynamic programming; `lam` is only its Lagrange multiplier); the policies are the utilisation target (point forecast / tau, STID simple, no guarantee) and the additive conformal level margin (eps, our method).
 
@@ -241,7 +206,7 @@ What it shows
 | 1.00% | 0.9, 0.598, 82.9 | 0.2, 0.662, 82.9 |
 
   Both respect the limit on test (only 0.05% is exceeded, by 0.009 and 0.005 points) and are conservative, because val is harder than test (normalised MAE 0.296 against 0.268). **The margin has no advantage in how its parameter is chosen**: the claim that eps is fixed a priori while tau needs tuning on the test is not supported.
-- **Shape of the power model** (`energy_eval_h10_ideal_wake_2026-12-01.txt`). The saving comes from the gap between the power of an idle chain and of a sleeping one, not from following the load. With power proportional to the load from the origin (`--power_model ideal`, `results/costs/energy_ideal/`) the policies use 101-102% of the always-on energy (the wake-up cost) and the saving obtained is negative; the optimum (94.7% at lam 0.9, 99.0% at lam 0.95) only trades unmet traffic for energy. With the Golard-like ratios (`p0` 80, `p_sleep` 40) the optimum is 80.3 / 81.2% (lam 0.9 / 0.95) against 81.6 / 82.1% in the base case, and the rules obtain 81-85 / 73-81%: the base result holds. With a sleep share of 0.23 (`p_sleep` 52) the optimum is 73-74% and the rules obtain 82-86% at lam 0.9-0.95.
+- **Shape of the power model** (`energy_eval.py --power_model ideal`). The saving comes from the gap between the power of an idle chain and of a sleeping one, not from following the load. With power proportional to the load from the origin (`--power_model ideal`, `results/costs/energy_ideal/`) the policies use 101-102% of the always-on energy (the wake-up cost) and the saving obtained is negative; the optimum (94.7% at lam 0.9, 99.0% at lam 0.95) only trades unmet traffic for energy. With the Golard-like ratios (`p0` 80, `p_sleep` 40) the optimum is 80.3 / 81.2% (lam 0.9 / 0.95) against 81.6 / 82.1% in the base case, and the rules obtain 81-85 / 73-81%: the base result holds. With a sleep share of 0.23 (`p_sleep` 52) the optimum is 73-74% and the rules obtain 82-86% at lam 0.9-0.95.
 - **A relative conformal margin (proportional to the forecast) was tested and discarded** (in the first configuration). At the same eps it used about the same energy (83.49 against 83.67%) and unmet traffic and the same coverage over all cells; it only fixed the 5 busiest cells (95.9% against 86.5% at eps 0.05). The additive margin per level stays (`discarded/README.md`).
 - **Coverage of every cell** (eps 0.05, target 95%; deciles of the mean activity of the cell, 0 = quietest; `energy_cell_coverage_h10.png`):
 
@@ -259,7 +224,7 @@ Limits: the assumptions above are not measured and energy % / unmet % are model 
 
 ### 10.1 Which cells are under-covered and why (`cell_diagnosis.py`, eps 0.05, run of 1 Dec 2026)
 
-68 of the 2500 cells (2.7%) cover more than 5 points below the 95% target on test with the additive margin (the relative margin, discarded, had 68 too, 49 of them the same). Files: `results/costs/energy/cell_diagnosis_h10.csv` and `.png`, log `results/logs/cell_diagnosis_h10_additive_2026-12-01.txt` (run with the additive margin only; the earlier run of the same day, with both margins, is in `discarded/results/costs/relative_margin/`).
+68 of the 2500 cells (2.7%) cover more than 5 points below the 95% target on test with the additive margin (the relative margin, discarded, had 68 too, 49 of them the same). Files: `results/costs/energy/cell_diagnosis_h10.csv` and `.png` (run with the additive margin only; the earlier run of the same day, with both margins, is in `discarded/results/costs/relative_margin/`).
 
 | | low cells (median) | other cells (median) | Spearman with the coverage of the cell |
 |---|---|---|---|

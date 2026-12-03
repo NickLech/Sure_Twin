@@ -82,19 +82,14 @@ Sure_Twin/
 │   └── slurm/                run_train.sh, run_eval.sh (job arrays, seeds 0-9)
 └── results/                  every output of the adopted pipeline
     ├── RESULTS_ANALYSIS.md   written interpretation of the results
-    ├── logs/                 raw console output of analysis runs
-    ├── tables/               schedule_margins.json (created by schedule_conformal.py)
     ├── final_metrics/        unmet / over-provisioning / weighted cost J of the schedule
     │   ├── horizons_windows/     3 horizons x 3 windows: chosen configuration, README
-    │   ├── selection_val/        choice of horizon and window on val only (3 folds)
-    │   ├── lam_sweep_h10_w9-18/  10 min, window 9-18 only, with the lambda sweep
-    │   └── baseline_5050_h10_w9-18/  same, eps = 0.5 and lam = 0.5 everywhere (equal weight on unmet and waste)
-    ├── costs/                sleep costs
-    │   ├── sleep_costs/          sleep_costs.csv, sleep_costs_by_level.csv, sleep_frontier_h<min>.png
-    │   ├── energy/               power model, partial shutdown, distance from the optimum
-    │   └── hysteresis/           same, with a minimum dwell time
+    │   └── selection_val/        choice of horizon and window on val only (3 folds)
+    ├── costs/
+    │   ├── energy/               power model, partial shutdown, distance from the optimum, a-priori test
+    │   └── energy_ideal/         the same with power proportional to the load (policies and optimum only)
     └── figures/
-        ├── accuracy/         point-forecast accuracy (analysis, timeseries, signed_error)
+        ├── accuracy/         point-forecast accuracy (analysis)
         ├── conformal/        upper-bound plots (busiest_levels, confident_pred)
         ├── schedule/         time-of-day schedule (schedule_summary, schedule_busiest)
         └── data/             data exploration (concentration)
@@ -201,9 +196,6 @@ python src/analysis/schedule_conformal.py --horizon 1 --day_start 9 --day_end 18
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 python src/analysis/schedule_final_metrics.py \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_sweep \
-    --out_dir results/final_metrics/lam_sweep_h10_w9-18 \
-    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
 - `schedule_conformal.py`: coverage 90% inside a daytime window and 75% outside it, with margins calibrated separately per period and per predicted-level decile. Defaults: window 8-21 h, `--day_eps 0.10`, `--night_eps 0.25`; the command above uses the chosen window (section 5).
 - `schedule_final_metrics.py`: repeats the comparison for 3 horizons x 3 windows (`--horizons`, `--windows` to restrict, for example `--horizons 1 --windows 9-18`) and writes the results to `results/final_metrics/horizons_windows/` (unmet activity % and over-provisioning %, both dimensionless percentages of total activity). The per-run options of `schedule_conformal.py` (`--horizon`, `--day_start`, `--day_end`) are overridden there.
@@ -213,23 +205,10 @@ python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 --lam_
   python src/analysis/schedule_select_val.py \
       --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
   ```
-- Lambda sweep: `--lam_sweep` also computes J for `lam` from 0 to 1 (`--lam_points`, default 101) with one `lam` common to every band, and writes `<base>_lamsweep.png`, `schedule_final_metrics_lamsweep.csv` (J on the grid), `..._lamsweep_best.csv` (lam intervals where each approach is the cheapest) and `..._lamsweep_cross.csv` (exact lam where each approach crosses the proposal). It does not return a 'best lam': lam is the relative cost of unmet versus waste, a design choice. It shows for which lam each approach is the cheapest. The second command above runs it on the chosen configuration; pass a different `--out_dir` (`results/final_metrics/lam_sweep_h10_w9-18`), otherwise it overwrites the 3 x 3 results, which have files with the same names.
 
 ### Step 7 - Sleep costs (first model, superseded by the energy model of Step 8)
 
-The scripts of this step (`costs.py`, `schedule_costs.py`, `schedule_hysteresis.py`) were moved to `discarded/src/` on 3 Dec 2026: they assume that a sleeping cell's traffic is absorbed by the neighbours at no charge and a threshold `theta` that is not measured, assumptions removed from the energy model. They still run from there and their results stay in `results/costs/`; read them as the first model.
-
-```bash
-python discarded/src/schedule_costs.py --horizons 1 2 3 \
-    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-python discarded/src/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kappa 6 --dwell 1 3 6 \
-    --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-```
-- Rule (`costs.py`): a cell sleeps when its estimate is below a threshold `theta` [a.u.]; its traffic is assumed to be absorbed by the neighbours, so sleeping is wrong only when the true `y` reaches `theta`. `theta` is a quantile of `y` on val (`--theta_q`, default 0.25 / 0.5 / 0.75, that is about 24 / 70 / 206 a.u.) and is the main assumption.
-- Estimates compared: oracle (true `y`), point forecast, point forecast + level margin (eps swept with `--eps_grid`, summary at `--eps_ref 0.10`), and STID + one constant margin (ablation); predictors STID, last value and seasonal naive, each calibrated on its own errors.
-- `schedule_costs.py`: sleep %, violations, unmet %, wake-ups/day; also split by traffic decile of the cell (`sleep_costs_by_level.csv`).
-- `schedule_hysteresis.py`: same estimates (without the constant-margin ablation), y axis = net sleep % for a wake-up cost `kappa` (in cell-steps of sleep; `kappa = 6` = one hour); a cell sleeps only after `n` consecutive steps below `theta` (`--dwell`, `n = 1` is no minimum dwell), applied to every predictor, so the comparison of wake-ups is fair. The plain sleep % (`kappa = 0`) is in `schedule_costs.py`. The earlier `schedule_net_savings.py` (the same without dwell, plus the 20 min horizon and the constant-margin ablation) was discarded: see [`discarded/README.md`](discarded/README.md).
-- Output: one folder per script under `results/costs/` (see the table below). Results: section 6c.
+The scripts of this step (`costs.py`, `schedule_costs.py`, `schedule_hysteresis.py`) were moved to `discarded/src/` on 3 Dec 2026: they assume that a sleeping cell's traffic is absorbed by the neighbours at no charge and a threshold `theta` that is not measured, assumptions removed from the energy model. Their outputs are no longer kept in `results/`; the scripts still run from `discarded/src/` (see [`discarded/README.md`](discarded/README.md)).
 
 ### Step 8 - Energy model, partial shutdown and distance from the optimum
 
@@ -239,7 +218,7 @@ python src/analysis/energy_eval.py --horizon 1 \
 python src/analysis/energy_eval.py --horizon 1 --sensitivity --out_dir results/costs/energy_sensitivity \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
-Status: run on 1 Dec 2026 (horizon 10 min, wider grids, adopted policies only: always on, utilisation target, additive conformal margin, optimum): `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_frontier_h10.png`, `energy_cell_coverage_h10.png`, `cell_diagnosis_h10.csv` and `.png`); logs `results/logs/energy_eval_h10_wide_grids_2026-12-01.txt` and `cell_diagnosis_h10_additive_2026-12-01.txt`. The numbers are identical to those of the first run of the same day (log `energy_eval_h10_2026-12-01.txt`, original grids). An earlier run with the wider grids that also contained a relative conformal margin was discarded: its full outputs and logs are in [`discarded/`](discarded/README.md). Results: section 10 of [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
+Status: run on 1 Dec 2026 (horizon 10 min, wider grids, adopted policies only: always on, utilisation target, additive conformal margin, optimum): `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_frontier_h10.png`, `energy_cell_coverage_h10.png`, `cell_diagnosis_h10.csv` and `.png`). The numbers are identical to those of the first run of the same day (log `energy_eval_h10_2026-12-01.txt`, original grids). An earlier run with the wider grids that also contained a relative conformal margin was discarded: its full outputs and logs are in [`discarded/`](discarded/README.md). Results: section 10 of [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 - `energy_model.py` (numpy only): each cell is one macro base station with the linear power model of the EARTH project (Auer et al., deliverable D2.3, eq. 4-3, table 8: 6 chains, `P_max` 20 W, `P0` 130 W, `dp` 4.7, `P_sleep` 75 W). A decision is a level = number of active chains (0 = asleep, 6 = fully on). Capacity of a level in a.u.; energy in Wh per step; an increase of the level costs the woken chains at full power for `--wake_steps` steps (default 1 = 224 Wh per whole cell; **not measured**, `--kappa_wh` overrides it; DeepBSC gives a switching-cost penalty factor, not a value in Wh). Power has the shape agreed with the supervisor: a step plus a segment growing up to the maximum (an active chain draws `P0` + a part proportional to its load; asleep, `P_sleep`). `--power_model ideal` gives the limit case, power proportional to the load from the origin (`P0` = `P_sleep` = 0), where partial shutdown brings nothing beyond load following. Only two ratios matter: the fixed share `P0 / (P0 + dp P_max)` (EARTH 0.58) and the sleep share (0.33); Golard et al. (IEEE 2024), who measured 2023 equipment, give about 0.46 and 0.23, which the sensitivity runs as variants (`--p0 80 --p_sleep 40`). Sources in [`docs/LITERATURE.md`](docs/LITERATURE.md).
 - `energy_eval.py`: compares, in order of progression, always on; the point forecast with a utilisation target `tau` (the plain operator rule, no guarantee); the forecast + additive conformal level margin (`eps`, the adopted method); and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). A relative conformal margin was also tested and discarded (see [`discarded/README.md`](discarded/README.md)). It also reports the coverage of each policy (all values, 10th percentile over cells, 5 busiest cells) and the share of the achievable saving each policy obtains. Scenario: partial shutdown with levels 1-6 (`--levels_partial`; the cell is never switched off, so it keeps coverage and no neighbour absorbs its traffic); the global on/off scenario is only run with `--with_onoff`. The operating point is a **limit on unmet traffic** read with `energy_budget.py`; `lam` (`J = lam * unmet % + (1 - lam) * energy %`) only defines the optimum, which is the best sequence for that limit; the best parameter of each family is taken with hindsight on the test set (a best case, not a selection).
 - Questions it answers: how far from the optimum are the simple rules, whether the conformal margin beats the plain utilisation target at the same energy, and whether the conclusions hold when the assumptions change (`--sensitivity` varies `--cap_headroom` 1.2 / 1.5, `--wake_steps` 0 / 0.25 and `--p_sleep` 52 one at a time, plus `--p0 80 --p_sleep 40` together (fixed share 0.46, sleep share 0.23), writes `energy_sensitivity.csv`).
@@ -269,7 +248,6 @@ python src/plotting/plot_confident.py --horizon 1 --eps 0.05 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 python src/plotting/busiest_levels.py --horizon 1 \
     --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-python src/plotting/plot_concentration.py
 ```
 
 ### Where the outputs go
@@ -277,23 +255,15 @@ python src/plotting/plot_concentration.py
 | Script | Output |
 |---|---|
 | `analyse_result.py` | `results/figures/accuracy/analysis.png` |
-| `plot_timeseries.py` | `results/figures/accuracy/timeseries.png` |
-| `plot_signed_error.py` | `results/figures/accuracy/signed_error.png` |
 | `plot_confident.py` | `results/figures/conformal/confident_pred.png` |
 | `busiest_levels.py` | `results/figures/conformal/busiest_levels.png` |
-| `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png`; margin tables in `results/tables/schedule_margins.json` |
-| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`; with `--lam_sweep --out_dir results/final_metrics/lam_sweep_h10_w9-18`: that folder, plus `schedule_final_metrics_lamsweep*.csv` and `*_lamsweep.png` |
-| `schedule_final_metrics.py --day_eps 0.5 --night_eps 0.5 --lam 0.5 --lam_night 0.5 --out_dir results/final_metrics/baseline_5050_h10_w9-18` | 50/50 baseline: that folder |
+| `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png` |
+| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/` (`schedule_final_metrics_all.csv`, `.json`, the figure of the chosen configuration h10_w9-18, README) |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` (`selection_val_folds.csv`, `selection_val_summary.csv`, `selection_val.json`) |
-| `schedule_costs.py` | `results/costs/sleep_costs/` (`sleep_costs.csv`, `sleep_costs_by_level.csv`, `sleep_frontier_h<min>.png`) |
 | `cell_diagnosis.py` | `results/costs/energy/cell_diagnosis_h<min>.csv`, `cell_diagnosis_h<min>.png` (run 1 Dec 2026 with the additive margin only; the files of the earlier run of the same day, which also had the discarded relative margin, are in `discarded/results/costs/relative_margin/`; results in section 10.1 of `results/RESULTS_ANALYSIS.md`) |
 | `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_frontier_h<min>.png`, `energy_cell_coverage.csv`, `energy_sensitivity.csv`); run 1 Dec 2026 |
-| `schedule_hysteresis.py` | `results/costs/hysteresis/` (`hysteresis.csv`, `hysteresis_h<min>.png`) |
-| `plot_concentration.py` | `results/figures/data/concentration.png` |
 
-These are the default output paths (`--out`, `--out_dir` to change them). The discarded scripts write under `discarded/results/`; see [`discarded/README.md`](discarded/README.md).
-
-Save the console output of an analysis run under `results/logs/` (for example `python ... | tee results/logs/analysis_<date>.txt`).
+`plot_timeseries.py`, `plot_signed_error.py` and `plot_concentration.py` write to `results/figures/accuracy/` and `results/figures/data/`; their outputs are not kept in the repository. These are the default output paths (`--out`, `--out_dir` to change them). The discarded scripts write under `discarded/results/`; see [`discarded/README.md`](discarded/README.md).
 
 ---
 
@@ -342,36 +312,13 @@ Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md).
 
 ## 6b. Further results (27 Nov 2026)
 
-**Weighted cost J and lambda sweep** (10 min, window 9-18; details in `results/final_metrics/lam_sweep_h10_w9-18/schedule_final_metrics_lamsweep*.csv`)
-- With one `lam` for every band no value makes the scheduled approach the cheapest everywhere: it wins from `lam` about 0.92 inside the window and for `lam` between about 0.67 and 0.77 outside it. This supports a different `lam` per band (0.90 and 0.75 by default).
-- At the default weights the scheduled approach practically ties with the best fixed level in each band: in the window fixed 90% is marginally cheaper (J 2.614 against 2.618), outside it the schedule is marginally cheaper than fixed 75% (4.234 against 4.239). Its advantage is that it is the single policy that reaches both over the 24 hours.
-- Below `lam` about 0.66 the point forecast without margins is the cheapest: margins are worth it only if unmet costs more than about twice the waste.
-- Caveat: `lam = 1 - eps` is the loss the schedule is designed to minimise, so this is a consistency check, not an independent validation.
-
 **Finer bins on the busiest decile** (3 horizons x 3 windows; [`discarded/results/final_metrics/adaptive_bins_all/README.md`](discarded/results/final_metrics/adaptive_bins_all/README.md)): small, consistent gain (about -2% of J in the window), not adopted as the proposal.
 
 ---
 
-## 6c. Sleep costs (28 Nov 2026; first model, superseded by the energy model of section 10)
+## 6c. Sleep costs (first model, superseded)
 
-Threshold rule of Step 7, test set, all 2500 cells. Numbers at horizon 10 min, `theta` = median of `y` on val (70 a.u.), level margin at eps = 0.10; full grids in `results/costs/sleep_costs/` and `hysteresis/` (dwell 1 = no minimum dwell time). Sleep % is a first-order proxy of the energy saving, not energy.
-
-| Estimate | sleep % | unmet % | wake-ups/day | net sleep %, kappa = 6 |
-|---|---|---|---|---|
-| oracle (true y) | 51.5 | 0 | 1.99 | 43.2 |
-| STID point | 51.6 | 0.07 | 0.78 | **48.3** |
-| STID + level margin | 47.8 | 0.02 | 0.79 | 44.5 |
-| last value point | 51.5 | 0.08 | 1.99 | 43.2 |
-| seasonal naive point | 50.6 | 0.17 | 1.97 | 42.4 |
-
-- **Without margin the unmet traffic is already small** (0.07% of total activity at the median threshold). The level margin brings it to 0.02% but costs about 4 points of sleep. Whether it is worth it depends on the relative cost of unmet traffic, which is not known.
-- **STID switches much less than the naive predictors** (0.78 against about 2 wake-ups per cell and day), so with a wake-up cost it gives the highest net sleep. With a minimum dwell time applied to every predictor (`schedule_hysteresis.py`, dwell 3) STID point still leads (48.7 against 45.5 for last value), so the gap is not only an effect of the smoothing.
-- **The saving and the risk come from medium-traffic cells** (deciles 3-5 of the cell mean activity): the quietest cells sleep almost always and the busiest almost never with any estimate.
-- **Constant margin is unusable at low thresholds**: at `theta` = 24 a.u. the single margin is larger than `theta` and almost no cell sleeps (0.4%).
-- At 30 min the picture is the same (STID point net sleep 48.8, with margin 44.4 at kappa = 6).
-- Limits: `theta`, `kappa` and the neighbour-absorption assumption are hypotheses, not measured; the results are not energy.
-
-Two refinements of the margin for the sleep decision (decision-margin conformal, conformal risk control) gave no meaningful gain; see [`discarded/README.md`](discarded/README.md).
+The first sleep-cost model (threshold `theta`, neighbours absorbing the traffic of a sleeping cell at no charge) was replaced by the energy model of section 10; its scripts are in `discarded/src/` and its results are no longer kept.
 
 ---
 

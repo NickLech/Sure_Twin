@@ -18,11 +18,11 @@ for W in "9 18" "9 19" "8 21"; do
       --bootstrap_iters 200 \
       --out_dir discarded/results/final_metrics/adaptive_bins_all/w$1-$2 \
       --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*" \
-      > discarded/results/logs/adaptive_bins_w$1-$2_<date>.txt 2>&1 &
+      > adaptive_bins_w$1-$2.log 2>&1 &
 done
 ```
 
-The console logs are in `discarded/results/logs/adaptive_bins_w<window>_2026-11-27.txt`. Per window, `discarded/results/final_metrics/adaptive_bins_all/w<window>/` (this folder) has `adaptive_bins_metrics.csv` (all variants, global / per cell tier / per dynamic state) and the frontier and gain figures. The tables below are built from the CSVs with:
+Per window, `discarded/results/final_metrics/adaptive_bins_all/w<window>/` (this folder) has `adaptive_bins_metrics.csv` (all variants, global / per cell tier / per dynamic state) and the frontier and gain figures. The tables below are built from the CSVs with:
 
 ```bash
 python discarded/src/make_bins_table.py "discarded/results/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
@@ -81,6 +81,6 @@ Each variant is compared with the base schedule whose margins are multiplied by 
 
 ## Limitations
 
-- J uses λ = 1 − ε, the loss the schedule is designed to minimise: it is consistent with the method but not an independent validation. The λ sweep shows how the ranking changes with λ.
+- J uses λ = 1 − ε, the loss the schedule is designed to minimise: it is consistent with the method but not an independent validation.
 - The test set covers a limited number of days, so the bootstrap intervals are indicative.
 - J for "all hours" is not shown: it is not comparable across windows (changing the window changes which hours use each λ).
