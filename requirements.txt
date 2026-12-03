@@ -1,2 +1,0 @@
-torch
-basicts @ git+https://github.com/GestaltCogTeam/BasicTS.git@af71025

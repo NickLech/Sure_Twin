@@ -53,7 +53,7 @@ source .venv/bin/activate
 uv pip install -r requirements.lock --index-strategy unsafe-best-match
 ```
 
-`requirements.txt` lists the direct dependencies; `requirements.lock` pins the full environment (including `torch==2.6.0+cu124`) and is the file to use for a reproducible install.
+`requirements.lock` pins the full environment (including `torch==2.6.0+cu124`) and is the file to use for a reproducible install.
 
 ---
 

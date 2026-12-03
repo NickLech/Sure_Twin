@@ -61,7 +61,6 @@ Why a val view? The conformal margin must be calibrated on data the model did no
 Sure_Twin/
 ├── README.md                 this file
 ├── Current_Status.md         short status: what is done, problems, next steps
-├── requirements.txt          direct dependencies
 ├── requirements.lock         pinned environment (used by scripts/setup.sh)
 ├── datasets/                 MILAN, MILAN_val (+ ETTh1 as format reference)
 ├── discarded/                methods tried and not adopted: src/ + results/ (same layout), see discarded/README.md
@@ -273,52 +272,9 @@ python src/plotting/busiest_levels.py --horizon 1 \
 
 ---
 
-## 6. Current state (run of 14 Nov 2026)
+## 6. Results
 
-Full discussion in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md). Summary:
-
-**Accuracy** (original scale, test, ensemble of 10; MAE and RMSE in [a.u.], WAPE dimensionless)
-
-| | MAE [a.u.] | RMSE [a.u.] | WAPE |
-|---|---|---|---|
-| last value | 27.04 | 65.71 | 0.173 |
-| seasonal naive (24 h) | 28.61 | 73.49 | 0.183 |
-| single seeds | 16.30 - 16.76 | 38.59 - 40.06 | 0.105 - 0.107 |
-| **ensemble mean** | **16.32** | **38.84** | **0.105** |
-
-**Upper bound** (`conformal by level`, calibrated on val, evaluated on test)
-
-| Horizon | Target | Coverage | Margin [a.u.] (% of mean activity) |
-|---|---|---|---|
-| 10 min | 90% | 0.918 | 27.5 (17.6%) |
-| 10 min | 95% | 0.963 | 41.6 (26.7%) |
-| 10 min | 99% | 0.993 | 85.6 (55.0%) |
-| 30 min | 90% | 0.919 | 30.8 (19.8%) |
-| 30 min | 95% | 0.962 | 46.9 (30.1%) |
-| 30 min | 99% | 0.994 | 96.0 (61.7%) |
-
-**Main takeaways**
-- The ensemble cuts MAE by about 40% against the naive baselines.
-- The point forecast and the Gaussian ensemble bound are not safe (coverage 52% to 62%). Ensemble spread underestimates uncertainty.
-- Conformal calibrated on val reaches the target on test; level-conditional calibration is the best compromise (uniform coverage across levels, hours and days, smallest margin among the uniform methods).
-- Scaling by ensemble spread does not help (wider margins, no better uniformity).
-
-**Open points**
-- The test covers only about 5 days (Tue-Sat, one partial weekend day): no holidays or events, so robustness to anomalous days is not tested.
-- Coverage is marginal (over all cells and windows), not guaranteed per cell, and windows are strongly autocorrelated, so the finite-sample guarantee is only approximate.
-- The margin and the over-provisioning / unmet percentages are expressed in activity units, not in energy. Turning them into power or energy requires a traffic-to-power model, which is not part of this dataset.
-
----
-
-## 6b. Further results (27 Nov 2026)
-
-**Finer bins on the busiest decile** (3 horizons x 3 windows; [`discarded/results/final_metrics/adaptive_bins_all/README.md`](discarded/results/final_metrics/adaptive_bins_all/README.md)): small, consistent gain (about -2% of J in the window), not adopted as the proposal.
-
----
-
-## 6c. Sleep costs (first model, superseded)
-
-The first sleep-cost model (threshold `theta`, neighbours absorbing the traffic of a sleeping cell at no charge) was replaced by the energy model of section 10; its scripts are in `discarded/src/` and its results are no longer kept.
+The interpretation of every result is in [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md): accuracy of the ensemble (sections 2-3), conformal upper bounds (4-6), schedule (8) and energy model (10). Short status and open problems: [`Current_Status.md`](Current_Status.md).
 
 ---
 
