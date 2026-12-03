@@ -119,9 +119,8 @@ Not supported (limits)
  
 1. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 describes a first sleep model; the energy model of section 10 turns them into energy.
 2. Integrate the sleep-cost layer (section 9) and the weighted cost J (section 8) in one cost.
-3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days is not planned: ordinary days are assumed. Whether to quantify and fix the coverage of the busiest cells is an open decision (see `Current_Status.md`).
+3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days is not planned: ordinary days are assumed. Whether to quantify and fix the coverage of the busiest cells is an open decision (section 10.1).
 
-An up-to-date list of open problems and next steps is in [`Current_Status.md`](../Current_Status.md).
 
 ---
 
