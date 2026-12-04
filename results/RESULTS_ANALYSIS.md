@@ -111,14 +111,14 @@ Not supported (limits)
 - **Dependence.** Neighbouring windows and cells are strongly correlated, so the effective sample size is much smaller than the 709 x 2500 values; the finite-sample conformal guarantee assumes exchangeability, which does not hold exactly for time series. The 99% results in particular rely on few independent tail events.
 - **Marginal, not per-cell.** Coverage is computed over all cells and windows together (with checks per level, hour and day). Individual cells were looked at only in the plots of a few cells, and they show the limit: the busiest cells are under-covered (at every nominal level from 70% to 95% the 5 busiest cells are below it, in `busiest_levels.png` they cover 0.81 - 0.90 against 95% and 0.60 - 0.89 over the levels 70 - 95%; 0.57 - 0.76 against 0.90 in 9-18 h in `schedule_busiest.png`), while the median cell (0.952) and a quiet one at the 5th percentile (0.937) are close to the 95% target in `confident_pred.png`. Overall coverage on all cells is on target (0.963 at 95%). Coverage over all the individual cells was not measured.
 - **Distribution shift.** Here val is harder than test, which favours safety. If the shift went the other way (test harder than val), coverage would fall below target.
-- **No energy metric yet.** The margin is a proxy expressed in activity units [a.u.], not in energy; converting it requires a traffic-to-power model. The sleep-mode decision rule (threshold on the bound) is simulated in section 9, but with an assumed threshold and wake-up cost, and its output is a sleep rate, not energy.
-- **Configuration chosen on the test set (checked).** Horizon and window of the schedule (section 8) were first compared on the test set. The choice was then redone on val only (section 8.1) and gave the same result, so the test numbers are not biased by it. The λ sweep is descriptive, computed on the test set and not used to choose.
+- **Energy is modelled, not measured.** The margin is in activity units [a.u.]; the energy model of section 10 converts levels into watts with the EARTH power model, but its parameters, the mapping from activity to load and the wake-up cost are assumptions (see section 10).
+- **Configuration chosen on the test set (checked).** Horizon and window of the schedule (section 8) were first compared on the test set. The choice was then redone on val only (section 8.1) and gave the same result, so the test numbers are not biased by it.
 ---
  
 ## 7. Suggested next steps
  
-1. Express the results in energy: the schedule (section 8) gives unmet and over-provisioning percentages and section 9 describes a first sleep model; the energy model of section 10 turns them into energy.
-2. Integrate the sleep-cost layer (section 9) and the weighted cost J (section 8) in one cost.
+1. Control the unmet traffic directly: conformal risk control with the unmet-traffic fraction as loss, to get a guarantee on the limit the operator fixes (section 10).
+2. Add the baselines that are still missing (periodic profile of the same hour, conformal quantile regression, adaptive conformal inference) with the same energy model, and bootstrap confidence intervals over days and cells.
 3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days is not planned: ordinary days are assumed. Whether to quantify and fix the coverage of the busiest cells is an open decision (section 10.1).
 
 
@@ -126,7 +126,7 @@ Not supported (limits)
 
 ## 8. Time-of-day schedule (final configuration)
 
-Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md) and `results/final_metrics/horizons_windows/schedule_final_metrics_all.csv`. The λ sweep (10 min, window 9-18 only) is in `results/final_metrics/lam_sweep_h10_w9-18/`.
+Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md) and `results/final_metrics/horizons_windows/schedule_final_metrics_all.csv`.
 
 Two metrics, both dimensionless percentages of the total activity on the test set:
 - **unmet** = sum(max(true - bound, 0)) / sum(true): activity not covered (lower = safer);

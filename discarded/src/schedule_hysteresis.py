@@ -1,24 +1,7 @@
 """
-Fair comparison with a minimum dwell time (hysteresis) applied to EVERY approach.
-
-A cell goes to sleep only after its estimate has been below theta for n consecutive steps
-(n = 1 is the plain rule of costs.py) and wakes as soon as the estimate reaches theta. The same rule
-is applied to STID, last value and seasonal naive, so a gap in wake-ups cannot come from last value
-simply having no smoothing.
-
-    net sleep % = sleep_% - 100 * kappa * wakeups_per_cell_day / STEPS_PER_DAY
-    x = unmet_%  (or viol_all_% with --x viol_all)
-
-The "oracle" (y < theta, instantaneous) is NOT an upper bound for kappa > 0: it follows the noise and
-switches a lot. It is drawn as a reference only and labelled so.
-
-Saved in --out_dir (default results/costs/hysteresis):
-    hysteresis_h<min>.png   rows = dwell n, columns = theta, one kappa (--kappa)
-    hysteresis.csv          every (horizon, kappa, dwell, theta, approach, eps)
-
-Usage (from the repository root; other options as in schedule_costs.py):
-    python discarded/src/schedule_hysteresis.py --horizons 1 3 --kappas 3 6 12 --kappa 6 --dwell 1 3 6 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+Applies a minimum dwell time before sleeping to every approach and reports net sleep with wake-up cost kappa against unmet traffic.
+Result: dwell 1 reproduces schedule_net_savings.py exactly (450 rows compared), and it also covers the dwell time.
+Discarded: superseded on 3 Dec 2026 by the energy model, not a failed method.
 """
 import argparse
 import csv
@@ -36,7 +19,6 @@ import costs
 import schedule_conformal as sc
 import schedule_costs as scost
 from analyse_result import STEPS_PER_DAY
-from conformal_eval import N_BINS
 
 ORACLE_LABEL = "oracle y<theta (instant; not an upper bound if kappa>0)"
 

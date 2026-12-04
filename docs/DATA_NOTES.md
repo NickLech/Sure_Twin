@@ -69,4 +69,4 @@ These checks were done with two ad-hoc scripts that are no longer in the reposit
 
 - Check that excluding cells 858 and 808 does not change the conclusions (run with `--exclude 858 808`).
 - The raw ensemble interval is not calibrated (coverage of mean +/- 1.645 std = 0.171, nominal 0.90). This is addressed with conformal calibration, see `conformal_eval.py` and [`results/RESULTS_ANALYSIS.md`](../results/RESULTS_ANALYSIS.md).
-- Find or build a traffic-to-power model (or a power data set) to convert activity into energy for the digital twin.
+- The energy model (`src/analysis/energy_model.py`, EARTH) is not calibrated on measurements: validating it with power data would turn the energy figures from model outputs into measurements.

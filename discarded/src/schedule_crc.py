@@ -1,38 +1,7 @@
 """
-Conformal risk control (CRC) on the true sleep cost, instead of a coverage level 1 - eps.
-
-You choose a target alpha for the operational risk (--risk unmet: unmet traffic as % of total y; or
---risk viol_all: sleeping cell-steps with y >= theta as % of ALL cell-steps) and the method returns the
-SMALLEST margin lambda >= 0 whose risk is guaranteed (in expectation) below alpha.
-
-Setup (per theta, per horizon, calibration = val split):
-    est      = prediction + lambda * shape        (shape = 1: constant margin; shape = level-conformal table: "level-shaped")
-    asleep   = est < theta                         (instant rule)
-    loss_t   = per calibration window t, in [0, B], non-increasing in lambda:
-                 unmet:     sum_cells max(y - theta, 0) * asleep / Tbar        (Tbar = mean over windows of sum_cells y,
-                                                                                so the mean loss IS the unmet fraction)
-                 viol_all:  mean_cells (asleep & y >= theta)
-    pick     = smallest lambda with  n/(n+1) * mean_t loss_t(lambda) + B/(n+1) <= alpha      (Angelopoulos et al., CRC)
-
-Notes
-  * B must bound the loss a priori. Here B = max_t loss_t(0), the largest window loss seen on calibration
-    (loss is maximal at lambda = 0). This is a heuristic (--B overrides it): it assumes no unseen window is worse.
-  * Smallest certifiable target is about B/(n+1); a target below that is "infeasible" and lambda is set so that
-    nobody sleeps.
-  * The minimum dwell time (hysteresis, see schedule_hysteresis.py) only removes sleeping cell-steps, so it can
-    only lower the risk: the same lambda stays valid with any dwell.
-  * Windows are time-correlated: the guarantee is marginal, not per day. Calibration (val) and test are
-    different periods, so the realised risk can drift.
-
-Saved in --out_dir (default discarded/results/costs/CRC):
-    crc_frontier_h<min>.png   rows = dwell, columns = theta: net sleep vs realised risk (CRC vs level conformal)
-    crc_control_h<min>.png    realised risk on test vs target alpha (the diagonal = perfect control)
-    crc.csv                   every (horizon, kappa, dwell, theta, approach, alpha / eps)
-
-Usage (from the repository root; other options as in schedule_costs.py):
-    python discarded/src/schedule_crc.py --horizons 1 3 --risk unmet --kappas 3 6 12 --kappa 6 --dwell 1 3 6 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-Needs schedule_hysteresis.py, schedule_costs.py, schedule_conformal.py, costs.py (same folder).
+Conformal risk control: picks the smallest margin whose unmet traffic (or violations) is guaranteed below a target alpha, with constant or level-shaped margin.
+Result: at equal unmet traffic the net sleep equals the level margin; the realised risk is always below the target (conservative).
+Discarded: the guarantee needs a heuristic bound B and time-correlated windows, with no gain in sleep.
 """
 import argparse
 import csv

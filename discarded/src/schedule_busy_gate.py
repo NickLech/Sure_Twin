@@ -1,13 +1,7 @@
 """
-Busy-gated conformal schedule (documented negative result, compact version).
-
-What it does:
-- Adds the Mondrian margin only where pred >= tau (--busy_thr, or 'auto': chosen on the calibration / val split).
-- Compares the busy gate with the base schedule (10 deciles), with the iso-alpha baselines (base margin scaled
-  by a constant to match the gate on over-provisioning or on unmet) and with the STID point forecast.
-- Saves busy_gate_metrics.csv, the frontier figure, the choice of tau and the gain figure vs base / STID point.
-
-Usage (from the repository root): see discarded/README.md.
+Adds the conformal margin only where the forecast is at least tau (busy cells), with tau chosen on val or given.
+Result: it loses coverage on quiet pairs and sits on the constant-scaled schedule curve (over-provisioning 14.4% against 15.7% in the window, 10 min).
+Discarded: scaling all margins by one constant gives less over-provisioning for the same unmet traffic.
 """
 import argparse
 import os

@@ -1,24 +1,7 @@
 """
-Relative conformal margin (DISCARDED): a margin proportional to the forecast, instead of the additive margin per
-predicted-level decile used by the adopted method (src/analysis/schedule_conformal.py, class Calib).
-
-    score    s = (y - forecast) / max(forecast, floor)          relative error, floor in a.u. (default 1.0)
-    margin   q(eps, decile of the forecast) = conformal quantile of s on the calibration split (val)
-    bound    forecast + max(forecast, floor) * q
-
-Same marginal coverage guarantee as the additive margin, with a margin that grows with the forecast of each cell.
-
-Why it was discarded (details in discarded/README.md and results/RESULTS_ANALYSIS.md, section 10):
-over all 2500 cells it covers like the additive margin (cells more than 5 points below the target: 2.7% with
-both; 10th percentile of the per-cell coverage 92.8% with both) and it gives no robust gain in energy or unmet
-traffic. It only fixes the 5 busiest cells (95.9% against 86.5% at eps 0.05).
-
-The code is kept here for reproducibility. It was part of src/analysis/energy_eval.py as the family
-"bound (relative margin)" (commit 35d602c and the outputs of the run in commit 0974bc7; in
-discarded/results/costs/relative_margin/). To use it again, copy the two functions into a script that builds
-the estimates of energy_eval.policy_estimates and add the family to FAMILIES.
-
-Needs src/analysis (conformal_eval, schedule_conformal) on sys.path.
+Conformal margin proportional to the forecast, from the quantile of (y - forecast) / max(forecast, floor) per level decile.
+Result: same coverage, energy and unmet traffic as the additive margin over all 2500 cells; it only fixes the 5 busiest cells (95.9% against 86.5% at eps 0.05).
+Discarded: no robust gain over the additive margin per level decile of the adopted method. Needs src/analysis on sys.path.
 """
 import os
 import sys

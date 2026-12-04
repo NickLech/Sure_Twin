@@ -1,28 +1,7 @@
 """
-Does the conformal upper bound let more cells sleep for the same number of violations, and does a
-more accurate forecast sleep more?
-
-A cell sleeps when its estimate is below theta (see costs.py). Estimates compared on the test set:
-    <predictor> point            forecast alone, no margin
-    <predictor> + level margin   forecast + conformal margin of the predicted-level decile (eps)
-    STID + constant margin       forecast + ONE conformal margin for all cells (ablation)
-    oracle                       the true y: upper limit of what can be saved
-with predictor = STID (ensemble mean), last value, seasonal naive (same slot 24 h earlier). Each
-predictor is calibrated on its own errors.
-
-theta is a quantile of y on the calibration split (--theta_q). For each theta, eps is swept, so each
-margin approach draws a curve (violations -> cells asleep): the higher curve sleeps more for the same
-violations. All cells are evaluated; at --eps_ref the results are also split by the traffic level of
-the cell (decile of its mean y), to show where the saving comes from.
-
-Saved in --out_dir (default results/costs/sleep_costs; scripts reusing parse_all() pass their own default):
-    sleep_costs.csv            one row per (horizon, theta, approach, eps)
-    sleep_costs_by_level.csv   the same at eps_ref, per cell-traffic decile (0 = quietest)
-    sleep_frontier_h<min>.png  violations vs cells asleep, one panel per theta
-
-Usage (from the repository root; data/checkpoint options as in schedule_conformal.py):
-    python discarded/src/schedule_costs.py --horizons 1 2 3 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+Sleep rate against violations of the conformal upper bound for STID, last value and seasonal naive, with a constant-margin ablation and the oracle.
+Result: first sleep-cost evaluation (sleep %, violation %, unmet %, wake-ups per day) per threshold theta, with no failed outcome.
+Discarded: superseded on 3 Dec 2026 by the energy model, not a failed method.
 """
 import argparse
 import csv

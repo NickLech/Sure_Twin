@@ -1,15 +1,7 @@
 """
-Ablation on the number and shape of the level bins (equal-size quantile bins or top split) of the
-Mondrian schedule. Discarded: small gain (see discarded/README.md).
-
-What it does:
-- Compares variants of the predicted-level binning (--n_bins_list) and/or a split of the last decile
-  (--top_splits: the 90-100% decile is split into k sub-bins, the first 9 deciles are kept).
-- Compares every variant with the base schedule (10 deciles) and with the curve obtained by scaling the
-  base margin by a constant alpha, with block-bootstrap confidence intervals over days (--bootstrap_iters).
-- Saves adaptive_bins_metrics.csv, the frontier figure and the gain figure vs base / STID point.
-
-Usage (from the repository root): see discarded/README.md.
+Ablation of the number and shape of the predicted-level bins of the conformal schedule (n equal-size bins, or deciles with the top decile split).
+Result: the gain is real but small, about -2% of J in the window and under -0.5% outside, in all 9 horizon x window combinations.
+Discarded: the gain does not justify more bins and less calibration data per bin.
 """
 import argparse
 import os

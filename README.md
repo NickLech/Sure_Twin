@@ -79,7 +79,7 @@ From the repository root with the venv active. Every analysis command takes the 
 **0. Clean previous runs (optional)**
 ```bash
 rm -rf checkpoints checkpoints_eval datasets/MILAN_val
-rm -f out_*.log eval_*.log
+rm -f out_*.log eval_*.log logs/*.log
 ```
 Do **not** delete `datasets/MILAN` unless you still have `milan_raw.csv`: its `.npy` files are the only copy of the data (back up with `cp -r datasets/MILAN ~/MILAN_backup`).
 
@@ -99,6 +99,8 @@ python src/data/make_split_view.py --split val      # writes datasets/MILAN_val
 TRAIN=$(sbatch --parsable scripts/slurm/run_train.sh)
 sbatch --dependency=afterok:$TRAIN scripts/slurm/run_eval.sh val
 squeue -u $USER
+# when the jobs end, keep the logs where analyse_result.py reads them:
+mkdir -p logs && mv out_*.log eval_*.log logs/
 ```
 Each seed trains up to 100 epochs with early stopping; the best checkpoint has the lowest validation MAE. Output: `checkpoints/STID_MILAN/seed<k>/<run>/` (with `test_results/{prediction,targets}.npy`) and `checkpoints_eval/MILAN_val/seed<k>/...`. Check that both counts are 10:
 ```bash

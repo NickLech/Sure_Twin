@@ -1,12 +1,7 @@
 """
-Shared helpers of schedule_adaptive_bins.py and schedule_busy_gate.py: metrics, iso baselines, bootstrap
-and comparison figures.
-
-What it does:
-- Computes coverage, unmet %, over-provisioning % and the weighted cost J in the original scale [a.u.].
-- Builds the frontier obtained by scaling the margin of the base schedule by a constant alpha.
-- Computes block-bootstrap confidence intervals over days for the deltas against that frontier.
-- Draws the frontier figure and the gain / loss figure against the base schedule and the STID point forecast.
+Shared helpers of schedule_adaptive_bins.py and schedule_busy_gate.py: coverage, unmet, over-provisioning, cost J, scaled-margin frontier, bootstrap and figures.
+Result: helper module, no results of its own.
+Discarded: together with the two scripts that use it.
 """
 import csv
 from pathlib import Path
@@ -86,7 +81,7 @@ def compute(est, truth, mask=None):
             "overprov_%": float(100 * np.maximum(d, 0).sum() / t.sum())}
 
 
-def evaluate(estimates, truth, day, args, group=None, extra=None):
+def evaluate(estimates, truth, day, args, group=None):
     """{approach: {period: metrics}} inside `group` (None = all pairs)."""
     g = np.ones(truth.shape, dtype=bool) if group is None else group
     masks = {"all hours": g, "window": g & day, "other hours": g & ~day}
@@ -98,8 +93,6 @@ def evaluate(estimates, truth, day, args, group=None, extra=None):
         per = {}
         for p, m in masks.items():
             per[p] = compute(est, truth, m)
-            if extra is not None:
-                per[p].update(extra(n, m))
         j = {p: lam[p] * per[p]["unmet_%"] + (1 - lam[p]) * per[p]["overprov_%"] for p in lam}
         per["window"]["cost_J"], per["other hours"]["cost_J"] = j["window"], j["other hours"]
         per["all hours"]["cost_J"] = share * j["window"] + (1 - share) * j["other hours"]
@@ -107,9 +100,9 @@ def evaluate(estimates, truth, day, args, group=None, extra=None):
     return out
 
 
-def evaluate_scopes(estimates, truth, day, args, scopes, extra=None):
+def evaluate_scopes(estimates, truth, day, args, scopes):
     """Applies evaluate() to a structure {scope: {group: mask or None}}."""
-    return {s: {g: evaluate(estimates, truth, day, args, m, extra) for g, m in groups.items()}
+    return {s: {g: evaluate(estimates, truth, day, args, m) for g, m in groups.items()}
             for s, groups in scopes.items()}
 
 

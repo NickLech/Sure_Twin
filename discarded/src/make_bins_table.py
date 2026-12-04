@@ -1,19 +1,7 @@
-"""Comparison tables (all horizons x all windows) from the adaptive_bins_metrics.csv files.
-
-Reads the CSVs written by schedule_adaptive_bins.py (one per window run) and prints (or, with --out, writes)
-README-style Markdown with two tables, the base schedule (10 deciles) against one variant (default: deciles+top8):
-
-  Table 1  weighted cost J per band (window / other hours), base vs variant, and relative change
-  Table 2  gain of the variant against the "same schedule with the margin scaled by alpha" frontier:
-           change of unmet at equal over-provisioning and of over-provisioning at equal unmet,
-           with the 95% bootstrap interval (a gain is real when the interval does not contain 0)
-
-Usage (from the repo root):
-  python discarded/src/make_bins_table.py \
-      "discarded/results/final_metrics/adaptive_bins_all/w*/adaptive_bins_metrics.csv" --variant deciles+top8
-
-Read-only on the inputs. --out overwrites the given file: do NOT point it at
-discarded/results/final_metrics/adaptive_bins_all/README.md, which holds more than these tables.
+"""
+Builds the base-vs-variant Markdown tables (weighted cost J and gain over the scaled-margin frontier) from the adaptive_bins CSVs.
+Result: the deciles+top8 variant lowers J by about 2% in the window and under 0.5% outside, in all 9 horizon x window combinations.
+Discarded: with schedule_adaptive_bins.py, the gain is too small for the extra bins and the thinner calibration data per bin.
 """
 import argparse
 import csv
@@ -67,7 +55,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csvs", nargs="+", help="adaptive_bins_metrics.csv files (globs allowed)")
     ap.add_argument("--variant", default="deciles+top8", help="approach compared with the base schedule")
-    ap.add_argument("--out", default=None, help="Markdown output file (default: print only)")
+    ap.add_argument("--out", default=None, help="Markdown output file (default: print only); overwrites it, so never point it at discarded/results/final_metrics/adaptive_bins_all/README.md")
     args = ap.parse_args()
 
     paths = sorted({p for pat in args.csvs for p in glob.glob(pat)})

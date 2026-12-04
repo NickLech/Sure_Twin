@@ -1,16 +1,7 @@
 """
-Sleep costs computed from the activity index y [a.u.] only (no physical constants).
-
-A cell sleeps when its estimate (point forecast or conformal upper bound) is below a threshold
-theta [a.u.]. Its traffic is then assumed to be absorbed by the neighbouring cells, so sleeping
-is wrong only when the true y reaches theta. theta is the single assumption and is meant to be swept.
-
-    sleep_%       cell-steps asleep / all cell-steps (first-order energy saving)
-    violation_%   sleeping cell-steps with y >= theta / sleeping cell-steps
-    unmet_%       sum(max(y - theta, 0)) over sleeping cell-steps / sum(y)
-    wakeups/day   asleep -> awake transitions per cell per day (switching cost)
-
-All arrays are [time steps, cells]; the time axis must be in order.
+Sleep-cost primitives from the activity index only: sleep decision (estimate below theta), sleep %, violation %, unmet % and wake-ups per cell-day.
+Result: helper of the first sleep-cost layer, no results of its own.
+Discarded: superseded on 3 Dec 2026 by the energy model (it assumes free absorption of the traffic by neighbouring cells and an unmeasured theta).
 """
 import os
 import sys

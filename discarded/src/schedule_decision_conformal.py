@@ -1,43 +1,7 @@
 """
-Conformal margin calibrated on the DECISION, not on y.
-
-The sleep rule is: sleep iff upper_bound < theta. Only cells whose prediction is close to theta need a
-margin: a cell predicted far below theta sleeps anyway, one predicted far above never does. So instead of
-binning the residuals by predicted level (deciles, independent of theta) we bin them by the signed
-distance to the threshold
-
-        d = theta - prediction            (d > 0: the point forecast says "sleep")
-
-and calibrate one margin per bin and per theta (Mondrian conformal on d):
-
-        margin[b] = conformal quantile (1 - eps) of the calibration residuals (truth - prediction) with d in bin b
-        asleep    = prediction + margin[bin(d)] < theta
-
-Bins: n_bins // 2 on each side of 0, with edges at quantiles of |d| on the calibration split (so the bins
-nearest to d = 0 are the narrowest). Negative margins are clipped at 0, so the bound stays an upper bound
-(a cell with prediction >= theta never sleeps).
-
-Compared on the test set, with the same minimum dwell time n (see schedule_hysteresis.py) for every approach:
-    STID point               forecast alone
-    STID + level margin      decile-of-level margin (the previous proposal)
-    STID + decision margin   the new one
-    last value point         reference
-    oracle                   y < theta (instant; not an upper bound when kappa > 0)
-
-    net sleep % = sleep_% - 100 * kappa * wakeups_per_cell_day / STEPS_PER_DAY
-    x = unmet_%  (or viol_all_% with --x viol_all)
-
-Saved in --out_dir (default discarded/results/costs/decision_conformal):
-    decision_conformal_h<min>.png   rows = dwell n, columns = theta, one kappa (--kappa)
-    decision_conformal.csv          every (horizon, kappa, dwell, theta, approach, eps)
-and printed: net sleep at eps_ref, and the mean gain of the decision margin over the level margin at equal
-unmet traffic (over the x range where both curves exist).
-
-Usage (from the repository root; other options as in schedule_costs.py):
-    python discarded/src/schedule_decision_conformal.py --horizons 1 3 --kappas 3 6 12 --kappa 6 \
-        --dwell 1 3 6 --n_bins 10 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-Needs schedule_hysteresis.py, schedule_costs.py, schedule_conformal.py, costs.py (same folder).
+Conformal margin calibrated per bin of the distance to the sleep threshold (theta - prediction) instead of the predicted level.
+Result: net sleep gain over the level margin of about 0.1 points (10 min, theta = median, kappa = 6, eps = 0.10), with no significance test.
+Discarded: the gain is negligible, so the simpler level margin stays.
 """
 import argparse
 import csv

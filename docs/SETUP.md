@@ -84,6 +84,6 @@ source .venv/bin/activate
 python src/training/train_STID.py --seed 0
 ```
 
-The full workflow (data conversion, ensemble training, evaluation, conformal bounds) is described in the [main README](../README.md#4-step-by-step-run).
+The full workflow (data conversion, ensemble training, evaluation, conformal bounds) is described in the [main README](../README.md#run-step-by-step).
 
 > **Cluster deployment:** on the UniTrento SLURM GPU cluster (`baldo`) see the dedicated [Cluster Guide](CLUSTER_GUIDE.md).

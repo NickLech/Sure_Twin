@@ -1,27 +1,7 @@
 """
-Net energy saving vs QoS cost, with a variable wake-up cost kappa.
-
-Companion of schedule_costs.py (same estimates, same sweeps over eps and theta). Instead of
-"violations among sleeping cells" (whose denominator changes with the method) it plots:
-
-    x = unmet_%     sum(max(y - theta, 0)) over sleeping cell-steps / sum(y)   (--x unmet, default)
-        or viol_all_%  sleeping cell-steps with y >= theta / ALL cell-steps     (--x viol_all)
-    y = net sleep % = sleep_% - 100 * kappa * wakeups_per_cell_day / STEPS_PER_DAY
-
-kappa is the cost of one wake-up expressed in cell-steps of sleep (1 step = 10 min). kappa = 0 is
-the plain sleep %; kappa = 6 means a wake-up wastes one hour of sleep. Rows = kappa, columns = theta.
-
-Saved in --out_dir (default discarded/results/costs/net_savings):
-    net_savings_h<min>.png    one figure per horizon
-    net_savings.csv           one row per (horizon, kappa, theta, approach, eps)
-
-Discarded because schedule_hysteresis.py (dwell = 1 is the same rule) covers it with the wake-up cost
-kappa and adds the dwell time, and schedule_costs.py gives the plain sleep % (kappa = 0).
-
-Usage (from the repository root; other options as in schedule_costs.py):
-    python discarded/src/schedule_net_savings.py --horizons 1 2 3 --kappas 0 3 6 12 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-Needs schedule_costs.py, schedule_conformal.py, analyse_result.py (src/analysis).
+Plots and saves net sleep (sleep % minus the wake-up cost kappa) against unmet traffic or violations, per horizon.
+Result: identical to schedule_hysteresis.py with dwell 1 (450 rows compared, horizons 10 and 30 min, kappa 3, 6, 12).
+Discarded: redundant, schedule_hysteresis.py covers it and also adds the dwell time.
 """
 import argparse
 import csv
