@@ -5,9 +5,11 @@ and the optimum that knows the true activity, to measure how much energy each sa
 unserved.
 
 Results: results/costs/energy/ (results/costs/energy_ideal/ with --power_model ideal) - energy_policies.csv,
-energy_optimal.csv, energy_adopted.csv (main comparison), energy_frontier_h<min>.png (unmet vs energy), energy_cell_coverage.csv / _h<min>.png
-(per-cell coverage by activity decile), energy_sensitivity.csv (--sensitivity); they show where STID and our method
-lie against the optimal frontier, i.e. whether the margin buys energy, QoS or coverage.
+energy_optimal.csv, energy_adopted.csv (main comparison), energy_frontier_h<min>.png (unmet vs energy),
+energy_cell_coverage.csv / _h<min>.png (per-cell coverage by activity decile), energy_sensitivity.csv (--sensitivity:
+the main comparison under each variant of the power model); they show where STID and our method lie against the
+optimal frontier, i.e. whether the margin buys energy, QoS or coverage. No weight between energy and unmet traffic
+is used to compare the methods.
 
 Run (from the repository root):
     python src/analysis/energy_eval.py --horizon 1 \
@@ -25,16 +27,18 @@ Policies:
                               along the sweep; eps above EPS_OUT_MAX * day_eps / night_eps (0.396) would break the
                               ratio and is dropped. eps = day_eps (0.10) is the adopted point, fixed in advance
     optimal (oracle)          the best level sequence knowing the true activity (dynamic programming): a lower
-                              bound for any policy with the same levels and assumptions; one point per lam
-Comparisons: (1) MAIN: STID against the adopted point ("adopted point" table and energy_adopted.csv, diamonds in
-the frontier, per-cell figure), nothing chosen on test, plus our method AT THE ENERGY OF STID (metrics interpolated
-between the two eps of the grid around that energy), which answers "same energy, which QoS?"; (2) per lam: the best eps of our method chosen WITH HINDSIGHT on test (a best
-case). "saving obtained" = (100 - energy_%) / (100 - energy_% of the optimum AT THE SAME unmet_%), the optimum
-interpolated between its lam points: comparing with the optimum at a lower unmet would exceed 100 % and mean nothing.
+                              bound for any policy with the same levels and assumptions. It minimises
+                              lam * unmet_% + (1 - lam) * energy_% for each lam of --lams: lam only traces the points
+                              of its frontier, it is never used to compare the methods
+Comparison (no weight, nothing chosen on test): STID, our method at the adopted point and our method AT THE ENERGY
+OF STID (metrics interpolated between the two eps of the grid around that energy: "same energy, which QoS?"), each
+with the energy of the optimum at the same unmet traffic (interpolated on its frontier); printed as "adopted point",
+saved in energy_adopted.csv, shown as diamonds in the frontier and in the per-cell figure.
 Choices (rules, none tuned): power shares 0.46 / 0.23 (Golard et al. 2024); capacity of a fully on cell = its peak
 activity on val (--cap_headroom 1.0 x --cap_q 1.0); wake-up = the woken units at full power for --wake_steps 0.1
-steps (one minute, not measured); activity proportional to load, one macro site per cell. --sensitivity changes one
-at a time: cap_headroom 1.2 / 1.5, wake_steps 0 / 1, n_trx 6 / 24, EARTH p0 130 / p_sleep 75, p_sleep 24.
+steps (one minute, not measured); activity proportional to load, one macro site per cell. --sensitivity repeats the
+comparison changing one assumption at a time: cap_headroom 1.2 / 1.5, wake_steps 0 / 1, n_trx 6 / 24, EARTH p0 130 /
+p_sleep 75, p_sleep 24 (without the optimum, which is the slow part).
 Coverage columns: coverage_% (all), coverage_window_% / coverage_outside_%, cell_cov_p10_% (10th percentile over
 cells), busiest5_cov_% (5 busiest cells). In energy_cell_coverage.csv the per-cell figures are on the window hours
 (target 1 - eps), the *_out_% columns outside it (target 1 - eps_out).
@@ -56,7 +60,6 @@ from conformal_eval import N_BINS
 FAMILIES = ("point (STID)", "bound (scheduled margin)")      # baseline (no parameter), our method (swept over eps)
 COLORS = {FAMILIES[0]: "tab:orange", FAMILIES[1]: "tab:red", "optimal (oracle)": "black"}
 EPS_OUT_MAX = 0.99      # largest eps outside the window; larger eps in the window would break the band ratio
-FRONTIER_LAMS = (0.1, 0.2, 0.3, 0.5, 0.7)    # extra lam of the optimum, so that its frontier also spans high unmet
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
                ("wake_steps", 0.0), ("wake_steps", 1.0),
@@ -100,12 +103,12 @@ def parse_all(argv=None):
                     default=[0.39, 0.35, 0.3, 0.27, 0.25, 0.22, 0.2, 0.15, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005],
                     help="eps of our method inside the window (outside: eps x night_eps / day_eps); values above "
                          "EPS_OUT_MAX x day_eps / night_eps are dropped")
-    ap.add_argument("--lams", type=float, nargs="*", default=[0.5, 0.8, 0.9, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995, 0.999],
-                    help="weight of unmet in J (energy % is about 100 times larger than unmet %: lam must be high)")
+    ap.add_argument("--lams", type=float, nargs="*",
+                    default=[0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.9, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995, 0.999],
+                    help="points of the optimal frontier (the oracle minimises lam * unmet %% + (1 - lam) * energy %%); "
+                         "not used to compare the methods")
     ap.add_argument("--sensitivity", action="store_true",
                     help="also repeat the comparison changing one assumption at a time (see SENSITIVITY)")
-    ap.add_argument("--sens_lams", type=float, nargs="*", default=[0.9, 0.95, 0.99],
-                    help="lam values of the sensitivity runs")
     own, rest = ap.parse_known_args(argv)
     args = sc.parse_args(rest)
     vars(args).update(vars(own))
@@ -246,12 +249,9 @@ def figure_cell_coverage(curves, path, args, eps):
     print(f"Saved {path}")
 
 
-def cost_J(row, lam):
-    return lam * row["unmet_%"] + (1 - lam) * row["energy_%"]
-
-
-def run(cal, ev, args):
-    """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate."""
+def run(cal, ev, args, with_optimum=True):
+    """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate; the optimum
+    (one row per lam of --lams) is skipped with with_optimum=False."""
     power = make_power(args)
     full_w = float(power.watts(power.n_trx, 1.0))
     kappa = args.kappa_wh if args.kappa_wh is not None else args.wake_steps * full_w * power.step_h
@@ -275,60 +275,21 @@ def run(cal, ev, args):
         for fam, param, eps_out, est, cov in estimates:
             pol_rows.append({"scenario": scen, "family": fam, "param": param, "eps_out": eps_out,
                              **ev_(em.choose_levels(est, cap)), **cov})
-        for lam in sorted(set(args.lams) | set(FRONTIER_LAMS)):
+        for lam in (sorted(set(args.lams)) if with_optimum else []):
             idx = em.optimal_levels(energy, unmet, truth, levels, power, kappa, consec, lam)
             opt_rows.append({"scenario": scen, "lam": lam, **ev_(idx)})
         print(f"[{scen}] levels {levels}: done")
-    for r in pol_rows:
-        r.update({f"J_lam{lam:g}": cost_J(r, lam) for lam in args.lams})
     return pol_rows, opt_rows
 
 
-def best(rows, scen, fam, lam):
-    sub = [r for r in rows if r["scenario"] == scen and r["family"] == fam]
-    return min(sub, key=lambda r: cost_J(r, lam))
-
-
 def opt_energy_at(unmet, opt_rows):
-    """Energy % of the optimum at a given unmet %, linear between its lam points (NaN outside their range).
-    The optimal frontier is convex, so the interpolation is slightly above it: a small overestimate."""
+    """Energy % of the optimum at a given unmet %, linear between its frontier points (NaN outside their range or
+    without the optimum). The frontier is convex, so the interpolation is slightly above it: a small overestimate."""
+    if not opt_rows:
+        return float("nan")
     pts = sorted((r["unmet_%"], r["energy_%"]) for r in opt_rows)
     u, e = np.array(pts).T
     return float(np.interp(unmet, u, e)) if u[0] - 1e-9 <= unmet <= u[-1] + 1e-9 else float("nan")
-
-
-def captured(row, opt_rows):
-    """Share of the achievable energy saving (always on = 100 %) that a policy obtains, against the optimum with the
-    same unmet traffic (opt_rows: the optimum of the same scenario, one row per lam)."""
-    room = 100 - opt_energy_at(row["unmet_%"], opt_rows)
-    return 100 * (100 - row["energy_%"]) / room if room > 1e-9 else float("nan")
-
-
-def pct(v, width):
-    """Right-aligned percentage, 'n/a' for NaN."""
-    return f"{'n/a':>{width}s}" if v != v else f"{v:{width - 1}.0f}%"
-
-
-def print_summary(pol_rows, opt_rows, args):
-    for scen in scenarios(args):
-        print(f"\n=== scenario {scen}: levels {scenarios(args)[scen]} ===")
-        opts = [r for r in opt_rows if r["scenario"] == scen]
-        print(f"{'lam':>6s} {'policy':25s} {'param':>6s} {'energy%':>8s} {'unmet%':>7s} {'J':>8s} "
-              f"{'gap J':>8s} {'saving obtained':>16s}   (saving: vs the optimum at the same unmet)")
-        for lam in args.lams:
-            opt = next(r for r in opts if r["lam"] == lam)
-            j_opt = cost_J(opt, lam)
-            lines = [("always on", best(pol_rows, scen, "always on", lam))]
-            lines += [(f, best(pol_rows, scen, f, lam)) for f in FAMILIES]
-            lines.append(("optimal (oracle)", opt))
-            for name, r in lines:
-                j = cost_J(r, lam)
-                last = name == "optimal (oracle)"
-                gap = "" if last else f"{100 * (j - j_opt) / j_opt:+7.1f}%"
-                share = "" if last else pct(captured(r, opts), 16)
-                print(f"{lam:6g} {name:25s} {str(r.get('param', '')):>6s} {r['energy_%']:8.2f} "
-                      f"{r['unmet_%']:7.3f} {j:8.3f} {gap:>8s} {share:>16s}")
-            print()
 
 
 def adopted(rows, scen, fam, args):
@@ -355,37 +316,48 @@ def at_energy(rows, energy):
     return None
 
 
-def print_adopted(pol_rows, opt_rows, args):
-    """MAIN COMPARISON: plain STID against our method at the adopted point (nothing chosen on test) and at the
-    energy of STID. Returns the printed rows (energy_adopted.csv)."""
+def comparison_rows(pol_rows, opt_rows, args):
+    """MAIN COMPARISON, per scenario: STID, our method at the adopted point and our method at the energy of STID
+    (missing if that energy is outside the eps grid), with the energy of the optimum at the same unmet."""
     out = []
     for scen in scenarios(args):
-        print(f"\n=== adopted point, scenario {scen}: eps {args.day_eps:g} in {args.day_start:g}-{args.day_end:g} h "
-              f"(target {100 * (1 - args.day_eps):.0f}%), eps_out {eps_outside(args.day_eps, args):g} outside "
-              f"(target {100 * (1 - eps_outside(args.day_eps, args)):.0f}%) ===")
         opts = [r for r in opt_rows if r["scenario"] == scen]
-        print(f"{'policy':25s} {'energy%':>8s} {'unmet%':>7s} {'all':>6s} {'window':>7s} {'outside':>8s} "
-              f"{'cell p10':>9s} {'busiest 5':>10s} {'wakeups/d':>10s} {'optimum E% same unmet':>22s}")
         stid = adopted(pol_rows, scen, FAMILIES[0], args)
         rows = [stid, adopted(pol_rows, scen, FAMILIES[1], args)]
         same_e = at_energy([r for r in pol_rows if r["scenario"] == scen and r["family"] == FAMILIES[1]],
                            stid["energy_%"])
         rows += [same_e] if same_e else []
         for r in rows:
-            e_opt = opt_energy_at(r["unmet_%"], opts)
-            name = r["family"] if r["family"] != FAMILIES[1] else f"adopted margin, eps {r['param']:g}"
-            r = {**r, "optimum_energy_same_unmet_%": e_opt}
-            out.append({k: r.get(k, "") for k in ("scenario", "family", "param", "eps_out", "optimum_energy_same_unmet_%")
-                        + AT_ENERGY_COLS})
-            if r["family"] == K_AT_STID:
-                name = f"at STID energy, eps~{r['param']:.3f}"
-            print(f"{name:25s} {r['energy_%']:8.2f} {r['unmet_%']:7.3f} {r['coverage_%']:5.1f}% "
+            r = {**r, "optimum_energy_same_unmet_%": opt_energy_at(r["unmet_%"], opts)}
+            out.append({k: r.get(k, "") for k in ("scenario", "family", "param", "eps_out",
+                                                  "optimum_energy_same_unmet_%") + AT_ENERGY_COLS})
+    return out
+
+
+def row_name(r):
+    if r["family"] == FAMILIES[1]:
+        return f"adopted margin, eps {r['param']:g}"
+    if r["family"] == K_AT_STID:
+        return f"at STID energy, eps~{r['param']:.3f}"
+    return r["family"]
+
+
+def print_comparison(rows, args):
+    for scen in scenarios(args):
+        sel = [r for r in rows if r["scenario"] == scen]
+        print(f"\n=== main comparison, scenario {scen}: adopted eps {args.day_eps:g} in {args.day_start:g}-"
+              f"{args.day_end:g} h (target {100 * (1 - args.day_eps):.0f}%), {eps_outside(args.day_eps, args):g} "
+              f"outside (target {100 * (1 - eps_outside(args.day_eps, args)):.0f}%) ===")
+        print(f"{'policy':28s} {'energy%':>8s} {'unmet%':>7s} {'all':>6s} {'window':>7s} {'outside':>8s} "
+              f"{'cell p10':>9s} {'busiest 5':>10s} {'wakeups/d':>10s} {'optimum E% same unmet':>22s}")
+        for r in sel:
+            e_opt = r["optimum_energy_same_unmet_%"]
+            print(f"{row_name(r):28s} {r['energy_%']:8.2f} {r['unmet_%']:7.3f} {r['coverage_%']:5.1f}% "
                   f"{r['coverage_window_%']:6.1f}% {r['coverage_outside_%']:7.1f}% {r['cell_cov_p10_%']:8.1f}% "
                   f"{r['busiest5_cov_%']:9.1f}% {r['wakeups_day']:10.2f} "
                   + (f"{'n/a':>22s}" if e_opt != e_opt else f"{e_opt:22.2f}"))
-        if same_e is None:
+        if not any(r["family"] == K_AT_STID for r in sel):
             print("  (the energy of STID is outside the eps grid: extend --eps_grid)")
-    return out
 
 
 def figure(pol_rows, opt_rows, args, path):
@@ -406,10 +378,10 @@ def figure(pol_rows, opt_rows, args, path):
                     label=f"{fam}, adopted eps {args.day_eps:g}", zorder=5)
         sub = sorted((r for r in opt_rows if r["scenario"] == scen), key=lambda r: r["unmet_%"])
         ax.plot([r["unmet_%"] for r in sub], [r["energy_%"] for r in sub], "s--", color=COLORS["optimal (oracle)"],
-                label="optimal (oracle), one point per lam")
+                label="optimal (oracle)")
         on = next(r for r in pol_rows if r["scenario"] == scen and r["family"] == "always on")
         ax.plot([on["unmet_%"]], [on["energy_%"]], "*", color="tab:blue", ms=14, label="always on")
-        # zoom on the policies: the low-lam optimum points (FRONTIER_LAMS) reach far higher unmet
+        # zoom on the policies: the low-lam points of the optimum reach far higher unmet
         pol = [r for r in pol_rows if r["scenario"] == scen]
         xmax = 1.15 * max(r["unmet_%"] for r in pol)
         shown = pol + [r for r in sub if r["unmet_%"] <= xmax]
@@ -430,53 +402,34 @@ def figure(pol_rows, opt_rows, args, path):
 
 
 def sensitivity(cal, ev, args):
-    """Rows of energy_sensitivity.csv: the base assumptions and each one-at-a-time variant."""
+    """Rows of energy_sensitivity.csv: the main comparison under the base assumptions and under each one-at-a-time
+    variant (the optimum is not recomputed: it is the slow part)."""
     rows = []
     for name, value in [("base", None)] + SENSITIVITY:
         a = copy.copy(args)
-        a.lams = args.sens_lams
+        values = value if isinstance(value, tuple) else (value,)
         if name != "base":
-            names = [n.strip() for n in name.split(",")]
-            values = value if isinstance(value, tuple) else (value,)
-            for n, v in zip(names, values):
+            for n, v in zip((n.strip() for n in name.split(",")), values):
                 setattr(a, n, v)
-        label = "base" if name == "base" else f"{name}=" + "/".join(f"{v:g}" for v in (value if isinstance(value, tuple) else (value,)))
+        label = "base" if name == "base" else f"{name}=" + "/".join(f"{v:g}" for v in values)
         print(f"\n--- sensitivity variant: {label} ---")
-        pol, opt = run(cal, ev, a)
-        for scen in scenarios(a):
-            opts = [r for r in opt if r["scenario"] == scen]
-            for lam in a.lams:
-                o = next(r for r in opts if r["lam"] == lam)
-                rows.append({"variant": label, "scenario": scen, "lam": lam, "family": "optimal (oracle)",
-                             "param": "", "eps_out": "", "energy_%": o["energy_%"], "unmet_%": o["unmet_%"],
-                             "J": cost_J(o, lam), "saving_obtained_%": 100.0})
-                for fam in ("always on",) + FAMILIES:
-                    r = best(pol, scen, fam, lam)
-                    rows.append({"variant": label, "scenario": scen, "lam": lam, "family": fam,
-                                 "param": r["param"], "eps_out": r["eps_out"], "energy_%": r["energy_%"], "unmet_%": r["unmet_%"],
-                                 "J": cost_J(r, lam), "saving_obtained_%": captured(r, opts)})
+        pol, _ = run(cal, ev, a, with_optimum=False)
+        rows += [{"variant": label, **r} for r in comparison_rows(pol, [], a)]
     return rows
 
 
 def print_sensitivity(rows, args):
-    """Share of the achievable saving obtained by each family, per variant (rows) and lam (columns)."""
+    """Per variant: energy and unmet of STID and of the adopted point, and unmet / coverage of our method at the
+    energy of STID."""
     for scen in scenarios(args):
-        print(f"\n=== sensitivity, scenario {scen}: share of the achievable saving obtained [%] ===")
-        for lam in args.sens_lams:
-            print(f"\nlam = {lam:g}")
-            print(f"{'variant':20s} {'optimum E%':>10s} " + " ".join(f"{f:>24s}" for f in FAMILIES))
-            variants = []
-            for r in rows:
-                if r["variant"] not in variants:
-                    variants.append(r["variant"])
-            for v in variants:
-                sel = [r for r in rows if r["variant"] == v and r["scenario"] == scen and r["lam"] == lam]
-                opt = next(r for r in sel if r["family"] == "optimal (oracle)")
-                cells = []
-                for f in FAMILIES:
-                    r = next(x for x in sel if x["family"] == f)
-                    cells.append(f"{pct(r['saving_obtained_%'], 19)} ({r['param']:>4})")
-                print(f"{v:20s} {opt['energy_%']:10.1f} " + " ".join(f"{c:>24s}" for c in cells))
+        print(f"\n=== sensitivity, scenario {scen}: energy % / unmet % (coverage % at the energy of STID) ===")
+        print(f"{'variant':20s} {'STID':>16s} {'adopted margin':>16s} {'at STID energy':>22s}")
+        for v in dict.fromkeys(r["variant"] for r in rows):
+            sel = {r["family"]: r for r in rows if r["variant"] == v and r["scenario"] == scen}
+            st, ad, eq = sel[FAMILIES[0]], sel[FAMILIES[1]], sel.get(K_AT_STID)
+            same = "n/a" if eq is None else f"{eq['unmet_%']:.3f} ({eq['coverage_%']:.1f}%)"
+            print(f"{v:20s} {st['energy_%']:7.2f} / {st['unmet_%']:5.3f} {ad['energy_%']:7.2f} / {ad['unmet_%']:5.3f} "
+                  f"{same:>22s}")
 
 
 def save_csv(rows, path):
@@ -496,8 +449,9 @@ def main():
           f"eps_out = eps x {args.night_eps / args.day_eps:g} (adopted point eps {args.day_eps:g} / "
           f"{args.night_eps:g})")
     pol_rows, opt_rows = run(cal, ev, args)
-    print_summary(pol_rows, opt_rows, args)
-    save_csv(print_adopted(pol_rows, opt_rows, args), os.path.join(args.out_dir, "energy_adopted.csv"))
+    comp = comparison_rows(pol_rows, opt_rows, args)
+    print_comparison(comp, args)
+    save_csv(comp, os.path.join(args.out_dir, "energy_adopted.csv"))
     figure(pol_rows, opt_rows, args, os.path.join(args.out_dir, f"energy_frontier_h{args.horizon * 10}.png"))
     save_csv(pol_rows, os.path.join(args.out_dir, "energy_policies.csv"))
     save_csv(opt_rows, os.path.join(args.out_dir, "energy_optimal.csv"))
