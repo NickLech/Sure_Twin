@@ -1,4 +1,12 @@
-# train_STID.py
+"""
+Trains one STID model (one member of the 10-seed ensemble) on MILAN: 24 h of input, 12 steps (2 h) of output, early
+stopping on val MAE.
+
+Results: checkpoints/STID_MILAN/seed<k>/<run>/ with STID_best_val_MAE.pt, test_metrics.json and
+test_results/{prediction,targets}.npy (read by all the analysis scripts).
+
+Run: sbatch scripts/slurm/run_train.sh      (array 0-9 = seeds; single seed: python src/training/train_STID.py --seed 0)
+"""
 import argparse
 
 from torch.optim.lr_scheduler import CosineAnnealingLR
@@ -47,9 +55,9 @@ def main():
         seed=args.seed,
         num_epochs=NUM_EPOCHS,
         callbacks=[EarlyStopping(patience=10), GradientClipping(max_norm=5.0)],
-        eval_horizons=[0, 5, 11],  # metrics at h=1,6,12
-        save_results=True,  # saves prediction.npy / targets.npy for analysis
-        ckpt_save_dir=f"checkpoints/STID_MILAN/seed{args.seed}",  # one dir per seed (ensemble members)
+        eval_horizons=[0, 5, 11],  # metrics at 10, 60, 120 min
+        save_results=True,         # prediction.npy / targets.npy, read by the analysis scripts
+        ckpt_save_dir=f"checkpoints/STID_MILAN/seed{args.seed}",
     )
 
     BasicTSLauncher.launch_training(cfg)

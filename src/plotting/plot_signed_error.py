@@ -1,20 +1,11 @@
 """
-Signed error (pred - true) over the whole evaluated test period.
+Plots the signed error of the forecast (pred - true; red = over, blue = under) over the test period and averaged by
+time of day (all days, weekdays), to show when and by how much STID under-estimates.
 
-  top    : signed error over time, all evaluated windows (about 5 days)
-           red = over-estimate (pred > true), blue = under-estimate (pred < true)
-  bottom : the same error folded on the 24 h clock and averaged over the days
-           left  = mean over ALL days
-           right = mean over weekdays only (Saturday/Sunday excluded)
+Results: bias, MAE and the time of the largest mean error (printed); results/figures/accuracy/signed_error.png.
+RESULTS_ANALYSIS.md section 3.
 
-Default series: mean error over all cells. Use --cell N for a single cell.
-Units are the original scale [a.u.].
-
-Usage:
-    python src/plotting/plot_signed_error.py
-    python src/plotting/plot_signed_error.py --horizon 6
-    python src/plotting/plot_signed_error.py --cell 1800
-    python src/plotting/plot_signed_error.py --seed 0      # one seed instead of the ensemble mean
+Run: python src/plotting/plot_signed_error.py [--horizon 1] [--cell 1800] [--seed 0]   (default: mean over cells, ensemble)
 """
 import argparse
 import sys
@@ -27,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))  # analyse_result.py, conformal_eval.py
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
 from analyse_result import (STEP_H, STEPS_PER_DAY, WEEKDAYS, clock_axis, find_run_dirs,
                             fix_misplaced_last_batch, load_results, load_series)
 
@@ -47,7 +38,7 @@ def parse_args():
 
 
 def to_full(v, keep):
-    """Put dropped windows back as NaN, so lines break instead of joining across the gap."""
+    """Dropped windows back as NaN, so the line breaks at gaps."""
     full = np.full(keep.size, np.nan, dtype=np.float32)
     full[keep] = v
     return full
@@ -92,7 +83,6 @@ def main():
                       for d in run_dirs])  # [M, S, OUT, N]
     targets, preds, true, keep = fix_misplaced_last_batch(targets, preds, true)
 
-    # estimate at one horizon: ensemble mean or a single seed -> [S_kept, N]
     if args.seed is None:
         est, who = preds[:, :, h, :].mean(0), "ensemble mean"
     else:
@@ -102,7 +92,6 @@ def main():
         est, who = preds[names.index(f"seed{args.seed}")][:, h, :], f"seed{args.seed}"
     err = est - true[:, h, :]                           # positive = over-estimate
 
-    # --- the single series to plot ---
     if args.cell is None:
         vec, label = err.mean(1), "all cells (mean per cell)"
     else:
@@ -111,7 +100,6 @@ def main():
         vec, label = err[:, args.cell], f"cell col {args.cell}"
     full = to_full(vec, keep)                           # [S_all], NaN where dropped
 
-    # --- time axes ---
     x = np.arange(S_all) * STEP_H                       # hours since the first target
     tod0 = round(test_ts[IN + h, 0] * 24 * 6) / 6
     dow0 = int(round(test_ts[IN + h, 1] * 7)) % 7
@@ -130,7 +118,6 @@ def main():
         mean_all = np.nanmean(E, axis=0)                # [STEPS_PER_DAY]
         mean_wd = np.nanmean(E[is_wd], axis=0)
 
-    # --- figure ---
     fig = plt.figure(figsize=(14, 9))
     gs = fig.add_gridspec(2, 2)
     ax_t = fig.add_subplot(gs[0, :])
@@ -150,18 +137,16 @@ def main():
     all_names = f"{WEEKDAYS[dow[0]]}-{WEEKDAYS[dow[-1]]}"
     n_days, n_wd = len(days), int(is_wd.sum())
 
-    # left: mean over all days
     signed_fill(ax_a, xs, mean_all)
     ax_a.set_title(f"mean of {n_days} days ({all_names})", fontsize=10)
 
-    # right: mean over weekdays, with the all-days mean overlaid for comparison
     signed_fill(ax_w, xs, mean_wd)
     ax_w.lines[0].set_label(f"mean of {n_wd} weekdays ({wd_names})")
     ax_w.plot(xs, mean_all, color="tab:orange", lw=1.6, ls="--",
               label=f"mean of {n_days} days ({all_names})")
     ax_w.set_title(f"weekdays ({wd_names}) vs all days ({all_names})", fontsize=10)
     handles, labels = ax_w.get_legend_handles_labels()
-    unique = dict(zip(labels, handles))                 # one legend entry per label
+    unique = dict(zip(labels, handles))
     ax_w.legend(unique.values(), unique.keys(), fontsize=8, loc="best")
 
     for ax in (ax_a, ax_w):

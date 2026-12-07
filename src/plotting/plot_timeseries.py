@@ -1,15 +1,10 @@
 """
-True vs predicted activity for a few cells: one panel per cell, each with its own y-axis,
-so cells with very different activity stay readable (analysis.png squashes them together).
-By default the whole evaluated period is plotted, with clock labels on every panel.
+Plots truth and forecast for a few cells (default busiest, median, 5th percentile), one panel and y-axis per cell, so
+cells with very different activity stay readable; --band adds the uncalibrated ensemble band mean +/- band x std.
 
-Usage:
-    python src/plotting/plot_timeseries.py
-    python src/plotting/plot_timeseries.py --horizon 6
-    python src/plotting/plot_timeseries.py --start 0 --length 144      # only the first day
-    python src/plotting/plot_timeseries.py --cells 12 345 1800 --band 1.645
+Results: results/figures/accuracy/timeseries.png (not kept in the repository).
 
-Loading, last-batch fix and the clock axis are reused from src/analysis/analyse_result.py.
+Run: python src/plotting/plot_timeseries.py [--horizon 1] [--cells 12 345 1800] [--band 1.645] [--start 0 --length 144]
 """
 import argparse
 import sys
@@ -21,11 +16,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))  # analyse_result.py, conformal_eval.py
-from analyse_result import (STEPS_PER_DAY, clock_axis, find_run_dirs,
-                            fix_misplaced_last_batch, load_results, load_series)
-
-STEP_H = 24 / STEPS_PER_DAY  # hours per step
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
+from analyse_result import (STEP_H, clock_axis, find_run_dirs, fix_misplaced_last_batch, load_results,
+                            load_series)
 
 
 def parse_args():
@@ -47,7 +40,7 @@ def parse_args():
 
 
 def to_full(x, keep):
-    """Put dropped windows back as NaN, so the line breaks instead of joining across the gap."""
+    """Dropped windows back as NaN, so the line breaks at gaps."""
     full = np.full((keep.size,) + x.shape[1:], np.nan, dtype=np.float32)
     full[keep] = x
     return full
@@ -76,22 +69,19 @@ def main():
                       for d in run_dirs])  # [M, S, OUT, N]
     targets, preds, true, keep = fix_misplaced_last_batch(targets, preds, true)
 
-    # one horizon only: [S, N]
     true_h = true[:, h, :]
     ph = preds[:, :, h, :]
     mean_h, std_h = ph.mean(0), ph.std(0)
 
-    # cells to plot
     if args.cells:
         nodes, labels = args.cells, [f"cell col {n}" for n in args.cells]
         if max(nodes) >= N or min(nodes) < 0:
             raise ValueError(f"--cells must be in 0..{N - 1}")
     else:
         order = np.argsort(true_h.mean(0))
-        q = 0.05  # 5th percentile of mean activity
-        nodes = [int(order[-1]), int(order[N // 2]), int(order[int(q * N)])]  # N = 2500 -> the 125th quietest cell
-        labels = ["busiest", "median", f"quiet (p{int(q*100)})"]
-    cell_mae = np.abs(mean_h[:, nodes] - true_h[:, nodes]).mean(0)  # over all evaluated windows
+        nodes = [int(order[-1]), int(order[N // 2]), int(order[int(0.05 * N)])]
+        labels = ["busiest", "median", "quiet (p5)"]
+    cell_mae = np.abs(mean_h[:, nodes] - true_h[:, nodes]).mean(0)
     cell_avg = true_h[:, nodes].mean(0)
 
     tf = to_full(true_h[:, nodes], keep)
@@ -121,9 +111,9 @@ def main():
         ax.grid(alpha=0.3)
         ax.legend(fontsize=8, loc="upper right")
         ax.set_title(f"{labels[j]} (col {nodes[j]}): mean activity {cell_avg[j]:.0f}, "
-                     f"MAE {cell_mae[j]:.1f} (h={args.horizon}, all evaluated windows; values in a.u.)",
+                     f"MAE {cell_mae[j]:.1f} (h={args.horizon * 10} min, all evaluated windows; values in a.u.)",
                      fontsize=10, pad=14)
-        clock_axis(ax, x, tod0, dow0)  # clock labels on EVERY panel
+        clock_axis(ax, x, tod0, dow0)
     axes[-1, 0].set_xlabel("time (clock)")
     plt.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

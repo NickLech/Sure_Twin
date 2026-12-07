@@ -1,15 +1,12 @@
 """
-What and why: measures the accuracy of the 10-seed STID ensemble on the MILAN test split (MAE, RMSE, WAPE against
-two naive baselines, after sanity checks on the saved predictions), to show that the forecaster is sound before an
-upper bound is built on it; it is also the shared loader imported by the other analysis and plotting scripts.
+Checks the saved predictions and measures the accuracy of the 10-seed STID ensemble on the test split (MAE, RMSE, WAPE
+against last value and seasonal naive), to show the forecaster is sound before a bound is built on it. It is also the
+shared loader of the other analysis and plotting scripts.
 
-Results: printed tables and results/figures/accuracy/analysis.png (learning curves, MAE per horizon and per time of
-day, prediction vs truth, residuals), discussed in results/RESULTS_ANALYSIS.md sections 1-3: they show whether
-training converged and where the forecast errs.
+Results: sanity checks and accuracy table (printed); results/figures/accuracy/analysis.png (learning curves, MAE per
+horizon and per time of day, prediction vs truth, residuals). RESULTS_ANALYSIS.md sections 1-3.
 
-Run (from the repository root):
-    python src/analysis/analyse_result.py [--ckpts "checkpoints/STID_MILAN/seed*/*"] [--logs "logs/out_*.log"]
-    python src/analysis/analyse_result.py --exclude 858 808     # needs cell_ids.npy or the raw csv
+Run: python src/analysis/analyse_result.py      [--exclude 858 808: needs datasets/MILAN/cell_ids.npy or milan_raw.csv]
 """
 
 import argparse
@@ -29,9 +26,6 @@ STEP_H = 24 / STEPS_PER_DAY  # hours per step
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
-# ----------------------------------------------------------------------
-# Arguments
-# ----------------------------------------------------------------------
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpts", default="checkpoints/STID_MILAN/seed*/*",
@@ -48,9 +42,6 @@ def parse_args():
     return ap.parse_args()
 
 
-# ----------------------------------------------------------------------
-# Loading
-# ----------------------------------------------------------------------
 def load_series(path):
     """Load [T, N] or [T, N, C] and return [T, N] (first feature)."""
     a = np.load(path)
@@ -102,10 +93,7 @@ def find_run_dirs(pattern):
 
 
 def load_results(path, shape, mean, std):
-    """
-    Load a BasicTS results file and convert it back to original units.
-    BasicTS may write a raw float32 memmap even with a .npy extension (no header).
-    """
+    """Load a BasicTS results file (a .npy or a headerless float32 memmap) and de-normalise it."""
     with open(path, "rb") as f:
         has_header = f.read(6) == b"\x93NUMPY"
     a = np.load(path, mmap_mode="r") if has_header else np.memmap(path, dtype=np.float32, mode="r")
@@ -115,18 +103,10 @@ def load_results(path, shape, mean, std):
     return a.reshape(shape) * std + mean
 
 
-# ----------------------------------------------------------------------
-# Last-batch workaround
-# ----------------------------------------------------------------------
 def fix_misplaced_last_batch(targets, preds, true, tol=1e-2):
-    """
-    Some BasicTS versions write the last (partial) test batch at the wrong offset:
-    it overwrites earlier windows and leaves garbage at the end. The bad windows then
-    form two equal blocks (head = overwritten, tail = garbage). The real content of the
-    tail sits in the head block: move it back and drop the lost head windows.
-    The current runs are not affected (709 of 709 windows); kept as a guard for new runs.
-    Returns targets, preds, true restricted to the valid windows, and the kept-window mask.
-    """
+    """Guard for a BasicTS bug that writes the last partial test batch at the wrong offset (head windows overwritten,
+    garbage at the tail): moves the tail back and drops the lost windows. Not triggered by the current runs.
+    Returns targets, preds, true on the valid windows and the kept-window mask."""
     keep = np.ones(true.shape[0], dtype=bool)
     bad = np.flatnonzero(np.abs(targets - true).max(axis=(1, 2)) > tol)
     if bad.size == 0:
@@ -147,9 +127,6 @@ def fix_misplaced_last_batch(targets, preds, true, tol=1e-2):
     return targets[keep], preds[:, keep], true[keep], keep
 
 
-# ----------------------------------------------------------------------
-# Metrics
-# ----------------------------------------------------------------------
 def metrics(pred, true):
     err = pred - true
     return {
@@ -160,8 +137,7 @@ def metrics(pred, true):
 
 
 def cross_check_with_basicts(run_dirs, preds, true, std):
-    """Compare our normalized MAE with BasicTS's test_metrics.json (computed in memory, so
-    not affected by the saving issue above)."""
+    """Compare our normalised MAE with test_metrics.json of BasicTS."""
     print("\n[check] normalized MAE: recomputed vs BasicTS test_metrics.json")
     for d, p in zip(run_dirs, preds):
         f = Path(d) / "test_metrics.json"
@@ -174,9 +150,6 @@ def cross_check_with_basicts(run_dirs, preds, true, std):
         print(f"  {Path(d).parent.name}: {mine:.4f} vs {ref:.4f} (should agree within ~1%)")
 
 
-# ----------------------------------------------------------------------
-# Plots
-# ----------------------------------------------------------------------
 def clock_axis(ax, x, tod0, dow0):
     """Clock-time tick labels (step adapts to the span), plus a dotted line and weekday at each midnight.
     x in hours; tod0 = clock hour at x[0]; dow0 = weekday index at x[0] (0 = Mon)."""
@@ -225,7 +198,6 @@ def main():
         raise ValueError("input_len must cover at least one day for the seasonal baseline")
     data = Path(args.data)
 
-    # --- ground truth in original units ---
     train = load_series(data / "train_data.npy")
     test = load_series(data / "test_data.npy")
     test_ts = np.load(data / "test_timestamps.npy")
@@ -238,7 +210,6 @@ def main():
     win = sliding_window_view(test, IN + OUT, axis=0)  # [S, N, IN+OUT]
     true = win[:, :, IN:].transpose(0, 2, 1)           # [S, OUT, N]
 
-    # --- saved predictions, de-normalized ---
     run_dirs = find_run_dirs(args.ckpts)
     print(f"Found {len(run_dirs)} run(s): " + ", ".join(Path(d).parent.name for d in run_dirs))
     shape = (S_all, OUT, N)
@@ -252,14 +223,12 @@ def main():
     print(f"[check] windows evaluated: {S} of {S_all}; "
           f"max |targets - raw test| = {np.abs(targets - true).max():.4g}")
 
-    # --- cross-check against BasicTS on ALL cells, then drop the excluded ones ---
     cross_check_with_basicts(run_dirs, preds, true, std)
     cols = kept_columns(args, N)
     true, preds = true[..., cols], preds[..., cols]
     print(f"[check] cells evaluated: {len(cols)} of {N}")
     N = len(cols)
 
-    # --- baselines (same windows and cells as the models) ---
     last = np.repeat(win[:, cols, IN - 1][keep][:, None, :], OUT, axis=1)        # last observed value
     s0 = IN - STEPS_PER_DAY
     seasonal = win[:, cols, s0:s0 + OUT][keep].transpose(0, 2, 1)                # same slots, 24 h earlier
@@ -275,15 +244,13 @@ def main():
         m = metrics(p, true)
         print(f"{name:24s}{m['MAE']:10.3f}{m['RMSE']:10.3f}{m['WAPE']:10.3f}")
 
-    # --- is the ensemble spread informative about the error? ---
-    if len(preds) > 1:
+    if len(preds) > 1:                                   # is the ensemble spread informative about the error?
         err = np.abs(ens_mean - true)
         corr = np.corrcoef(ens_std.ravel()[::50], err.ravel()[::50])[0, 1]
         cov = (err <= 1.645 * ens_std).mean()
         print(f"\n[ensemble] corr(std, |err|) = {corr:.3f} (>0 = spread is informative)")
         print(f"[ensemble] coverage of mean +/- 1.645 std = {cov:.3f} (nominal 0.90)")
 
-    # --- figure ---
     best = ens_mean if len(preds) > 1 else preds[0]
     fig, ax = plt.subplots(2, 3, figsize=(20, 9))
 
@@ -302,12 +269,11 @@ def main():
     ax[0, 2].plot(lim, lim, "r-")
     ax[0, 2].set(title="pred vs true (h=1)", xlabel="true [a.u.]", ylabel="pred [a.u.]")
 
-    # h=1 over the whole evaluated period; dropped windows stay as gaps
-    xh = np.flatnonzero(keep) * STEP_H            # hours since the first window
+    xh = np.flatnonzero(keep) * STEP_H            # hours since the first window; dropped windows stay as gaps
     tod0 = round(test_ts[IN, 0] * 24 * 6) / 6
     dow0 = int(round(test_ts[IN, 1] * 7)) % 7
     order = np.argsort(true[:, 0].mean(0))
-    # the quietest cell has no traffic at all: use the 5th percentile of mean activity instead
+    # 5th percentile instead of the quietest cell, which has no traffic at all
     for node, label in [(order[-1], "busiest"), (order[N // 2], "median"), (order[int(0.05 * N)], "quiet (p5)")]:
         ax[1, 0].plot(xh, true[:, 0, node], label=f"true {label}")
         ax[1, 0].plot(xh, best[:, 0, node], "--", label=f"pred {label}")
@@ -327,7 +293,7 @@ def main():
     ax[1, 1].set_xticklabels([f"{s * 10 // 60:02d}:00" for s in range(0, STEPS_PER_DAY, 18)])
 
     res_all = (best[:, 0] - true[:, 0]).ravel()
-    ax[1, 2].hist(res_all[idx], bins=100)     # histogram on the same 20000-point subsample as the scatter
+    ax[1, 2].hist(res_all[idx], bins=100)     # same subsample as the scatter
     ax[1, 2].set(title=f"residuals h=1 (mean over all values = {res_all.mean():.2f} a.u.)",
                  xlabel="pred - true [a.u.]")
 

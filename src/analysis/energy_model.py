@@ -1,31 +1,17 @@
 """
-What and why: power and cost model of a cell whose transceiver units can be put to sleep (numpy only, no data
-loading), with the dynamic-programming optimum that knows the true activity, so that forecast-based decisions can
-be turned into energy and unmet traffic and compared with the best achievable.
+Power model of a cell with N_TRX units that can sleep, and the dynamic-programming oracle that knows the true activity,
+so forecast-based decisions can be turned into energy and unmet traffic and compared with the best achievable.
+numpy only; sources in docs/LITERATURE.md.
 
-Results: none on its own; energy_eval.py uses it and writes results/costs/energy/ (energy % of always on, unmet %,
-switching), which shows how close each policy gets to the optimum.
+    active unit    P = P0 + dp * P_max * rho      (EARTH linear form; rho = load in [0, 1])
+    sleeping unit  P = P_sleep                    defaults 12 units, P_max 20 W, dp 4.7, P0 80 W, P_sleep 40 W
+    level k        k active units, capacity cap_full * k / N_TRX [a.u.], rho = min(1, y / cap_k), unmet = max(y - cap_k, 0)
+    switching      raising the level by dk costs kappa_wh * dk / N_TRX [Wh], lowering it is free (kappa not measured)
+    oracle         minimises lam * unmet_% + (1 - lam) * energy_% knowing y
 
-Run: not a script; import it (import energy_model as em), as energy_eval.py does.
+Results: none on its own (energy_eval.py writes results/costs/energy/).
 
-Power (EARTH linear form, Auer et al. D2.3 eq. 4-3; eq. 3 of Lopez-Perez et al., IEEE COMST 2022; docs/LITERATURE.md):
-    active unit    P = P0 + dp * P_max * rho          rho = load of the unit in [0, 1]
-    sleeping unit  P = P_sleep
-    defaults       N_TRX 12 (3 sectors x 4 carriers / TRX chains), P_max 20 W, dp 4.7, P0 80 W, P_sleep 40 W
-                   -> 174 W per unit at full load, 2.1 kW per site (Golard et al. 2024, 3-sector 4T4R LTE site)
-Only two ratios matter: the fixed share P0 / (P0 + dp P_max) = 0.46 and the sleep share P_sleep / (P0 + dp P_max)
-= 0.23, computed from Golard et al. 2024 (eq. 4-12, Table II; 0.14 without the baseband link). EARTH (P0 130 W,
-P_sleep 75 W: 0.58 / 0.33) is a sensitivity variant. Not a massive MIMO model (64 antennas need eq. 5-8 of the survey).
-
-Levels: level k = number of active units (0 = whole cell asleep, only with energy_eval.py --with_onoff).
-    power  = k * (P0 + dp * P_max * rho_k) + (N_TRX - k) * P_sleep,   rho_k = min(1, y / cap_k)
-    cap_k  = cap_full * k / N_TRX  [a.u. of the activity index y]; level 0 keeps a residual capacity theta
-    unmet  = max(y - cap_k, 0); energy = power * step_h [Wh]
-    switching: raising the level by dk costs kappa_wh * dk / N_TRX [Wh], lowering it is free. kappa_wh is NOT
-    measured (energy_eval.py --wake_steps: default one minute at full power).
-Cost: J = lam * unmet_% + (1 - lam) * energy_%, unmet_% = 100 sum(unmet) / sum(y), energy_% = 100 (energy +
-switching) / energy of the always-on cell. Assumptions to state with every result: one macro site per cell, and
-cap_full / theta (the mapping from activity to load) are parameters, not measurements.
+Run: not a script: import energy_model as em.
 """
 from dataclasses import dataclass
 
@@ -106,9 +92,8 @@ def evaluate(idx, energy, unmet, truth, levels, power, kappa_wh, consecutive):
 
 
 def optimal_levels(energy, unmet, truth, levels, power, kappa_wh, consecutive, lam):
-    """Level trajectory of every cell that minimises J = lam * unmet_% + (1 - lam) * energy_% knowing the true y
-    (dynamic programming; cells are independent). It is a lower bound on the cost of any causal policy that
-    uses the same level set and the same assumptions."""
+    """Level trajectory of every cell minimising lam * unmet_% + (1 - lam) * energy_% knowing the true y (dynamic
+    programming, cells independent): a lower bound for any causal policy with the same levels."""
     e_on = float(energy[:, :, -1].sum(dtype=np.float64))
     a = (1 - lam) * 100 / e_on                 # cost per Wh
     b = lam * 100 / float(truth.sum())         # cost per a.u. of unmet traffic

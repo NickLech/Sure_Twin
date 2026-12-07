@@ -1,18 +1,11 @@
 """
-Converts milan_raw.csv (repository root; columns time, cell_id, y) to the ETTh1 format,
-writing the files to datasets/MILAN/:
+Converts milan_raw.csv (time, cell_id, y) into the BasicTS format used to train STID: a [T, 2500] matrix on a regular
+10-min grid (missing values = 0), 4 time features in [0, 1), chronological split 60/20/20.
 
-datasets/MILAN/
-    meta.json
-    cell_ids.npy          [N] cell_id of each column (needed by --exclude)
-    train_data.npy        [T_train, N]
-    train_timestamps.npy  [T_train, 4]
-    val_data.npy / val_timestamps.npy
-    test_data.npy / test_timestamps.npy
+Results: datasets/MILAN/{train,val,test}_data.npy [T, N], {train,val,test}_timestamps.npy [T, 4], meta.json,
+cell_ids.npy (cell_id of each column, used by --exclude).
 
-Usage (from the repository root):
-    python src/data/convert_milan_to_basicts.py
-    python src/data/convert_milan_to_basicts.py --csv datasets/MILAN/milan_raw.csv --ref datasets/ETTh1
+Run: python src/data/convert_milan_to_basicts.py [--csv milan_raw.csv]
 """
 import argparse
 import json
@@ -43,10 +36,10 @@ print(f"step: {step} | missing timestamps filled: {len(full_idx) - len(wide)}")
 wide = wide.reindex(full_idx)
 print(f"NaN: {int(wide.isna().sum().sum())} (filled with 0)")
 
-data = wide.fillna(0.0).to_numpy(dtype=np.float32)  # [T, N], like ETTh1 (T, num_vars)
+data = wide.fillna(0.0).to_numpy(dtype=np.float32)  # [T, N]
 T, N = data.shape
 
-# 3) timestamp: time-of-day, day-of-week, day-of-month, day-of-year (all normalized to [0, 1))
+# 3) time features: time of day, day of week, day of month, day of year
 idx = wide.index
 ts = np.stack([
     (idx.hour * 3600 + idx.minute * 60 + idx.second) / 86400.0,
@@ -64,10 +57,9 @@ for split, (a, b) in bounds.items():
     np.save(out / f"{split}_timestamps.npy", ts[a:b])
     print(f"{split}: data {data[a:b].shape}, timestamps {ts[a:b].shape}")
 
-# cell_id of each column (same order as the data): needed by --exclude in the analysis scripts
 np.save(out / "cell_ids.npy", wide.columns.to_numpy())
 
-# 5) meta.json (generic: compare it with the ETTh1 one)
+# 5) meta.json
 meta = {
     "name": "MILAN",
     "domain": "mobile network traffic",
@@ -89,7 +81,7 @@ meta = {
 with open(out / "meta.json", "w") as f:
     json.dump(meta, f, indent=2)
 
-# 6) comparison with the reference dataset
+# 6) print the reference dataset next to ours, as a format check
 ref = Path(args.ref)
 if (ref / "meta.json").exists():
     print("\n--- reference meta.json ---")

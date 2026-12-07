@@ -1,20 +1,14 @@
 """
-What and why: builds the ADOPTED upper bound, the forecast plus a conformal margin calibrated separately per
-predicted-level decile and per time band (90 % coverage in the 9-18 h window, 75 % outside), because a margin
-calibrated on the whole day and only switched by hour misses its target in the busy hours; the other scripts
-(final metrics, val selection, energy) import its options, calibration and bounds.
+Builds the ADOPTED bound: forecast + conformal margin per (time band, predicted-level decile), 90 % coverage in the
+9-18 h window and 75 % outside. Calibrating per band is needed because one whole-day margin switched by hour misses the
+target in the busy hours. The other scripts import its options, Calib, build_bounds and load_cal_ev.
 
-Results: printed coverage and margin per band for four approaches (fixed 90 %, fixed 75 %, scheduled calibrated
-per period = the proposal, scheduled calibrated on the whole day) and two figures in results/figures/schedule/:
-schedule_summary.png (coverage and margin per clock hour, margin table) shows that only per-period calibration
-meets the target in each band; schedule_busiest.png shows truth, forecast and bound on the busiest cells.
+Results: coverage and margin per band of fixed 90 %, fixed 75 %, scheduled per period (proposal) and scheduled on the
+whole day (printed); results/figures/schedule/schedule_summary.png (coverage and margin per clock hour, margin table)
+and schedule_busiest.png (truth, forecast, bound on the busiest cells). RESULTS_ANALYSIS.md section 5.
 
-Run (from the repository root; --horizon is 1-based, 1 = 10 min ahead):
-    python src/analysis/schedule_conformal.py --horizon 1 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-
-Bound: prediction + margin[band of the FORECAST step, decile of the prediction] ("Mondrian" conformal split); the
-target coverage then holds marginally inside each band. Values in original units [a.u.].
+Run: python src/analysis/schedule_conformal.py --horizon 1 \
+         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 """
 import argparse
 from pathlib import Path
@@ -24,8 +18,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from analyse_result import STEP_H, STEPS_PER_DAY, clock_axis
-from conformal_eval import N_BINS, conf_q, load_cal_ev  # load_cal_ev re-exported: other scripts call sc.load_cal_ev
+from analyse_result import STEPS_PER_DAY, clock_axis
+from conformal_eval import N_BINS, add_common_args, conf_q, load_cal_ev, time_axis  # noqa: F401  (sc.load_cal_ev)
 
 C_TRUE, C_PRED, C_UP = "tab:blue", "tab:orange", "tab:red"
 K_SCHED = "scheduled, calibrated per period"
@@ -33,18 +27,8 @@ K_SCHED_ALL = "scheduled, calibrated on all day"
 
 
 def parse_args(argv=None):
-    """Command-line options (argv=None reads sys.argv; the scripts that import this one pass their own)."""
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--ckpts", default="checkpoints/STID_MILAN/seed*/*", help="runs of the EVALUATION split (test)")
-    ap.add_argument("--data", default="datasets/MILAN", help="dataset of the EVALUATION split (test)")
-    ap.add_argument("--cal_ckpts", default=None, help="runs of the CALIBRATION split (e.g. val view)")
-    ap.add_argument("--cal_data", default=None, help="dataset view of the calibration split")
-    ap.add_argument("--input_len", type=int, default=144)
-    ap.add_argument("--output_len", type=int, default=12)
-    ap.add_argument("--horizon", type=int, default=1, help="1..output_len (x10 min ahead; 1 = first step = 10 min)")
-    ap.add_argument("--cal_frac", type=float, default=0.5, help="only used without --cal_data")
-    ap.add_argument("--exclude", type=int, nargs="*", default=[])
-    ap.add_argument("--csv", default="milan_raw.csv")
+    """Options shared by every script that builds the bound (argv=None reads sys.argv)."""
+    ap = add_common_args(argparse.ArgumentParser())
     ap.add_argument("--day_eps", type=float, default=0.10, help="violation rate inside the window (0.10 = 90%%)")
     ap.add_argument("--night_eps", type=float, default=0.25, help="violation rate outside it (0.25 = 75%%)")
     ap.add_argument("--day_start", type=float, default=9.0, help="start of the high-coverage window, hour of day (adopted 9)")
@@ -114,19 +98,11 @@ def stats(up, ev, rows=None):
             "marg_pct": 100 * (u - p).mean() / t.mean()}
 
 
-def to_full(v, idx, n):
-    """Place per-window values at their position on a continuous time axis (NaN where a window is missing)."""
-    full = np.full(n, np.nan)
-    full[idx] = v
-    return full
-
-
 def prepare(path):
     """Create the parent folder of an output file."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
 
 
-# ----------------------------------------------------------------------
 def report(c, ev, bounds, keys, args):
     """Print coverage and margin of every approach: all hours, window, other hours."""
     day, night = c.day_e[:, 0], ~c.day_e[:, 0]
@@ -148,10 +124,7 @@ def report(c, ev, bounds, keys, args):
     print(f"\nscheduled vs {keys[0]}: mean margin {100 * (sched[0]['margin'] / hi[0]['margin'] - 1):+.1f}% overall, "
           f"{100 * (sched[2]['margin'] / hi[2]['margin'] - 1):+.1f}% in the other hours "
           f"(coverage there {sched[2]['cover']:.3f} instead of {hi[2]['cover']:.3f})")
-    print("How to read it:\n"
-          "  per-period calibration should give cover ~ target INSIDE each period;\n"
-          "  'calibrated on all day' shows what happens if only eps is switched: usually the hours with\n"
-          "  larger errors fall below target and the quiet hours end up above it.")
+    print("per-period calibration should give cover ~ target inside each band; 'calibrated on all day' does not.")
     return res
 
 
@@ -220,27 +193,16 @@ def figure_busiest(ev, up, args):
     """True value, prediction and scheduled bound for the busiest cells (--n_busy), over the test period."""
     order = np.argsort(ev["truth"].mean(0))[::-1]
     cells = [int(x) for x in order[:min(args.n_busy, order.size)]]
-    u = ev["day"] * STEPS_PER_DAY + ev["slot"]
-    idx = u - u.min()
-    n = int(idx.max()) + 1
-    a = args.start
-    if a >= n:
-        raise ValueError(f"--start must be < {n}")
-    b = n if args.length is None else min(a + args.length, n)
-    x = np.arange(a, b) * STEP_H
-    slot0 = int(ev["slot"][0])
-    tod0 = (slot0 + a) * STEP_H % 24
-    dow0 = int(ev["dow"][0]) + (slot0 + a) // STEPS_PER_DAY
-    night = ~in_window((slot0 + np.arange(a, b)) % STEPS_PER_DAY, args.day_start, args.day_end)
+    x, tod0, dow0, place = time_axis(ev, args.start, args.length)
+    slot0 = int(ev["slot"][0]) + args.start
+    night = ~in_window((slot0 + np.arange(x.size)) % STEPS_PER_DAY, args.day_start, args.day_end)
     day_rows = in_window(ev["slot"], args.day_start, args.day_end)
 
-    fig, axes = plt.subplots(len(cells), 1, figsize=(24 if (b - a) > 432 else 16, 3.8 * len(cells)),
+    fig, axes = plt.subplots(len(cells), 1, figsize=(24 if x.size > 432 else 16, 3.8 * len(cells)),
                              sharex=True, squeeze=False)
     for j, ax in enumerate(axes[:, 0]):
         c = cells[j]
-        t = to_full(ev["truth"][:, c], idx, n)[a:b]
-        p = to_full(ev["pred"][:, c], idx, n)[a:b]
-        U = to_full(up[:, c], idx, n)[a:b]
+        t, p, U = place(ev["truth"][:, c]), place(ev["pred"][:, c]), place(up[:, c])
         ax.fill_between(x, 0, 1, where=night, transform=ax.get_xaxis_transform(), color="0.85", alpha=0.5, lw=0)
         ax.plot(x, t, color=C_TRUE, lw=1.3, label="true")
         ax.plot(x, p, color=C_PRED, lw=1.3, ls="--", label="pred (ensemble mean)")

@@ -1,18 +1,14 @@
 """
-What and why: compares six ways of turning the forecast into an UPPER bound on activity (no margin, Gaussian
-ensemble, global conformal, conformal by predicted-level decile, and two spread-scaled variants), to justify the
-choice of "conformal by level" as the bound behind the sleep-mode decisions; it also provides load_split(),
-conf_q() and N_BINS to the schedule, energy and plotting scripts.
+Compares six ways to turn the forecast into an upper bound (no margin, Gaussian ensemble, conformal global / by
+predicted-level decile / divided by the spread, both), calibrated on val and evaluated on test, to justify "conformal
+by level". It also provides load_split(), load_cal_ev(), conf_q() and N_BINS to the other scripts.
 
-Results: printed only (see results/RESULTS_ANALYSIS.md, section 5): coverage, margin width and the worst/best
-coverage over level deciles, clock blocks and days at 90 / 95 / 99 %, plus a per-day table; they show which bound
-reaches its target with the smallest margin and the most uniform coverage.
+Results: printed only: coverage, margin and worst/best coverage over level deciles, 4-hour blocks and days at 90 / 95 /
+99 %, plus a per-day table. RESULTS_ANALYSIS.md sections 3-4.
 
-Run (from the repository root; calibration on val, evaluation on the whole test; without --cal_data the first
---cal_frac of the test calibrates instead):
-    python src/analysis/conformal_eval.py --horizon 1 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
---horizon is 1-based (1 = 10 min ahead, 3 = 30 min); all values are in original units [a.u.].
+Run: python src/analysis/conformal_eval.py --horizon 1 \
+         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+     (--horizon is 1-based: 1 = 10 min; without --cal_data the first --cal_frac of the test calibrates)
 """
 import argparse
 import math
@@ -23,6 +19,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 from analyse_result import (
+    STEP_H,
     STEPS_PER_DAY,
     WEEKDAYS,
     cross_check_with_basicts,
@@ -41,8 +38,8 @@ MIN_DAY_WINDOWS = 36            # days with fewer windows (partial days) are ign
 DAY_TABLE_EPS = 0.05            # eps used for the per-day table
 
 
-def parse_args():
-    ap = argparse.ArgumentParser()
+def add_common_args(ap):
+    """Options of every script that loads a calibration and an evaluation split (see load_cal_ev)."""
     ap.add_argument("--ckpts", default="checkpoints/STID_MILAN/seed*/*", help="runs of the EVALUATION split (test)")
     ap.add_argument("--data", default="datasets/MILAN", help="dataset of the EVALUATION split (test)")
     ap.add_argument("--cal_ckpts", default=None, help="runs of the CALIBRATION split (e.g. val view)")
@@ -53,7 +50,11 @@ def parse_args():
     ap.add_argument("--cal_frac", type=float, default=0.5, help="only used without --cal_data")
     ap.add_argument("--exclude", type=int, nargs="*", default=[])
     ap.add_argument("--csv", default="milan_raw.csv")
-    return ap.parse_args()
+    return ap
+
+
+def parse_args():
+    return add_common_args(argparse.ArgumentParser()).parse_args()
 
 
 def conf_q(scores, eps):
@@ -64,6 +65,36 @@ def conf_q(scores, eps):
     return np.partition(scores, idx)[idx]
 
 
+def level_bound(cal, ev, eps):
+    """Conformal-by-level bound on ev: prediction + margin of its predicted-level decile, calibrated on cal at 1 - eps."""
+    edges = np.quantile(cal["pred"], np.linspace(0, 1, N_BINS + 1)[1:-1])
+    lb_c = np.searchsorted(edges, cal["pred"], side="right")
+    lb_e = np.searchsorted(edges, ev["pred"], side="right")
+    res_c = cal["truth"] - cal["pred"]
+    qb = np.array([conf_q(res_c[lb_c == b], eps) for b in range(N_BINS)])
+    return ev["pred"] + qb[lb_e]
+
+
+def time_axis(ev, start=0, length=None):
+    """Time axis of per-window plots from step `start` for `length` steps (None or 0 = to the end).
+    Returns x (hours), tod0 / dow0 for clock_axis, and place(v): per-window values on x, NaN where a window is missing."""
+    u = ev["day"] * STEPS_PER_DAY + ev["slot"]
+    idx = u - u.min()
+    n = int(idx.max()) + 1
+    if start >= n:
+        raise ValueError(f"--start must be < {n}")
+    end = n if not length else min(start + length, n)
+    slot0 = int(ev["slot"][0]) + start
+    x = np.arange(start, end) * STEP_H
+
+    def place(v):
+        full = np.full(n, np.nan)
+        full[idx] = v
+        return full[start:end]
+
+    return x, slot0 * STEP_H % 24, int(ev["dow"][0]) + slot0 // STEPS_PER_DAY, place
+
+
 def spearman(a, b):
     """Spearman rank correlation (ties are ranked arbitrarily)."""
     ra = np.argsort(np.argsort(a))
@@ -72,10 +103,8 @@ def spearman(a, b):
 
 
 def load_split(data_dir, ckpts, args, tag):
-    """Ensemble mean (pred), ensemble std (spread), truth and the two naive baselines (last, seasonal)
-    at one horizon, original units.
-    Arrays are [windows, cells]; slot / day / dow give the clock slot, day index and weekday
-    of the forecast target of each window."""
+    """One split at one horizon, in a.u.: pred (ensemble mean), spread (ensemble std), truth, last, seasonal
+    [windows, cells], plus slot / day / dow of the forecast target of each window."""
     IN, OUT, H = args.input_len, args.output_len, args.horizon - 1   # H = 0-based index
     if not 1 <= args.horizon <= OUT:
         raise ValueError(f"--horizon must be in 1..{OUT}")
@@ -112,8 +141,7 @@ def load_split(data_dir, ckpts, args, tag):
     }
     del preds, P
 
-    # test row forecast by each kept window, and its clock slot / day / weekday
-    t = np.flatnonzero(keep) + IN + H
+    t = np.flatnonzero(keep) + IN + H                    # row of the series forecast by each kept window
     out["last"] = test[t - H - 1][:, cols].astype(np.float64)               # last observed value
     out["seasonal"] = test[t - STEPS_PER_DAY][:, cols].astype(np.float64)   # same slot, 24 h earlier
     off = int(round(test_ts[0, 0] * STEPS_PER_DAY))      # clock slot of the first test row
@@ -159,7 +187,6 @@ def main():
     res_c = cal["truth"] - cal["pred"]                   # positive = underestimation
     res_e = ev["truth"] - ev["pred"]
 
-    # ------------------------------------------------ is the spread useful beyond the level?
     print("\n== SPREAD vs |ERROR| WITHIN each predicted-level decile (evaluation set) ==")
     rng = np.random.default_rng(0)
     within = []
@@ -172,8 +199,8 @@ def main():
     print(f"  mean within-level Spearman = {np.mean(within):.2f}")
     print("  near 0 -> spread adds nothing beyond the level;  clearly > 0 -> spread is useful")
 
-    # ------------------------------------------------ upper-bound methods (calibrated on cal, applied to ev)
     def build(eps):
+        """Every upper-bound method, calibrated on cal and applied to ev."""
         out = {"point (no margin)": ev["pred"]}
         z = NormalDist().inv_cdf(1 - eps)
         out["gaussian ensemble (uncalibrated)"] = ev["pred"] + z * ev["spread"]
@@ -214,7 +241,6 @@ def main():
             print(f"{name:34s} {cov:6.3f} {w:7.2f} {100 * wr:5.1f}% | {lo_l:6.3f}/{hi_l:6.3f} | "
                   f"{lo_t:6.3f}/{hi_t:6.3f} | {lo_d:6.3f}/{hi_d:6.3f}")
 
-    # ------------------------------------------------ per-day table (do unusual days lose coverage?)
     up = build(DAY_TABLE_EPS)["conformal by level"]
     ok = ev["truth"] <= up
     print(f"\n== PER-DAY on the evaluation set: conformal by level, eps = {DAY_TABLE_EPS} (target coverage {1 - DAY_TABLE_EPS:.0%}) ==")
@@ -226,15 +252,7 @@ def main():
         print(f"{int(d - days_e[0]):5d} {wd:>8s} {int(m.sum()):8d} {np.abs(res_e[m]).mean():10.2f} "
               f"{ev['truth'][m].mean():16.1f} {ok[m].mean():9.3f}{note}")
 
-    print(
-        "\nHow to read it:\n"
-        "  cover        : should be ~ 1-eps. Below = more QoS violations than promised.\n"
-        "  margin       : mean (upper bound - prediction), in a.u.; marg% = relative to mean activity.\n"
-        "                 Smaller at equal coverage = more energy saved.\n"
-        "  level / clock / day min/max : worst and best coverage across predicted-level deciles,\n"
-        "                 4-hour blocks of the clock, and days (partial days ignored). Should be uniform.\n"
-        "  per-day table: shows whether unusual days (weekend, holidays) lose the guarantee."
-    )
+    print("\ncover ~ 1-eps; margin = mean (bound - prediction) [a.u.]; level / clock / day min/max should be uniform.")
 
 
 if __name__ == "__main__":

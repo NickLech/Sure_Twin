@@ -1,14 +1,11 @@
-# eval_split.py
 """
-Evaluates an EXISTING STID checkpoint (one seed) on the val or train split.
-Needs the dataset view created with:  python src/data/make_split_view.py --split val
+Runs the best checkpoint of one seed (lowest val MAE) on the val view (datasets/MILAN_val), so that the conformal
+margins are calibrated on predictions of the same models that produced the test predictions.
 
-Usage (one process per seed, from the repository root):
-    python src/training/eval_split.py --split val --seed 0
-    for s in $(seq 0 9); do python src/training/eval_split.py --split val --seed $s; done
+Results: checkpoints_eval/MILAN_<split>/seed<k>/<run>/test_results/{prediction,targets}.npy (separate from checkpoints/).
 
-Use the same --hidden / --layers as in training.
-Results go to checkpoints_eval/MILAN_<split>/seed<seed>/..., NOT into checkpoints/.
+Run: sbatch scripts/slurm/run_eval.sh val      (one job per seed; single seed: python src/training/eval_split.py --split val --seed 0)
+     --hidden / --layers must match the training.
 """
 import argparse
 import glob
@@ -36,7 +33,6 @@ def main():
     ap.add_argument("--out_root", default="checkpoints_eval")
     args = ap.parse_args()
 
-    # same checkpoint that produced the test results: best validation MAE
     found = sorted(glob.glob(f"{args.ckpt_root}/seed{args.seed}/*/STID_best_val_MAE.pt"))
     if len(found) != 1:
         sys.exit(f"expected exactly one STID_best_val_MAE.pt for seed{args.seed}, found: {found}")
@@ -72,7 +68,7 @@ def main():
         callbacks=[EarlyStopping(patience=10), GradientClipping(max_norm=5.0)],
         eval_horizons=[0, 5, 11],
         save_results=True,
-        ckpt_save_dir=f"{args.out_root}/MILAN_{args.split}/seed{args.seed}",  # separate from the training dir
+        ckpt_save_dir=f"{args.out_root}/MILAN_{args.split}/seed{args.seed}",
     )
 
     BasicTSLauncher.launch_evaluation(cfg=cfg, ckpt_path=ckpt_path, gpus="0")

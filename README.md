@@ -1,179 +1,87 @@
-# Sure_Twin: STID forecasting with conformal upper bounds
+# Sure_Twin: calibrated upper bounds on cell traffic for safe partial shutdown
 
-Forecast the activity of each cell of a mobile network and build a **calibrated upper bound** on it, to decide safely when a cell can reduce its power (input for a digital twin of a base-station grid).
+Forecast the activity of every cell of a mobile network and put a **calibrated upper bound** on it, so that a base station can switch off part of its units without running out of capacity (input for a digital twin of a base-station grid).
 
-- **Data:** 2500 cells (50x50 grid, Milan, November 2013), 10-minute steps, split chronologically 60/20/20 (train/val/test). Details: [`docs/DATA_NOTES.md`](docs/DATA_NOTES.md).
-- **Variable:** `y` is a **cell activity index** (Internet, calls and SMS combined) in arbitrary units **[a.u.]**. It is not bytes and not power.
-- **Model:** STID (BasicTS), input 144 steps (24 h), output 12 steps (10 to 120 min ahead); ensemble of 10 models, one per seed (0-9).
-- **Evaluation:** original scale [a.u.], test split (709 windows, about 4.9 days, Tue-Sat).
-- **Results:** [`results/RESULTS_ANALYSIS.md`](results/RESULTS_ANALYSIS.md) (accuracy, sections 2-3; conformal bounds, 4-6; schedule, 8; energy model, 10).
-- **Methods not adopted:** [`discarded/README.md`](discarded/README.md).
+## Key idea
 
-## Metrics and units
+1. **Forecast:** STID (BasicTS), an ensemble of 10 seeds, 24 h of input, 10 min ahead.
+2. **Bound:** forecast + a split-conformal margin calibrated on the val split **per decile of the predicted level**, with a **time-of-day schedule**: 90% coverage in 9-18 h, 75% in the other hours.
+3. **Decision:** each cell keeps the fewest active units (1-12) whose capacity covers the bound. A linear power model (EARTH form, Golard et al. 2024 ratios) turns the decisions into energy, and the energy is compared with an oracle that knows the true traffic.
 
-| Quantity | Definition | Unit |
-|---|---|---|
-| `y`, prediction | activity index of one cell in one step | [a.u.] |
-| MAE, RMSE, bias | absolute / root-mean-square / signed error (prediction - true) | [a.u.] |
-| margin, `marg%` | upper bound - prediction; mean margin / mean true activity | [a.u.]; % |
-| WAPE | sum of absolute errors / sum of true values | ratio |
-| coverage | fraction of (window, cell) pairs with true <= bound | 0-1 |
-| unmet % | sum(max(true - bound, 0)) / sum(true) | % of total activity |
-| over-provisioning % | sum(max(bound - true, 0)) / sum(true) | % of total activity |
-| average | (unmet + over-provisioning) / 2, the 50 / 50 panel of `schedule_final_metrics.py` | % of total activity |
-| energy % | energy of a policy (switching included) / energy of the always-on cell, from the power model | % |
-| horizon | steps x 10 min; `--horizon` is 1-based in every script (1 = 10 min, 3 = 30 min) | min |
+**Main result** (test set, 2500 cells, [RESULTS_ANALYSIS.md](results/RESULTS_ANALYSIS.md)):
 
-Except `energy %`, which is a model output, no quantity is power or energy (see [`docs/DATA_NOTES.md`](docs/DATA_NOTES.md)). The metrics of the first sleep model (`theta`, sleep %, wake-ups/day, net sleep %) are in [`discarded/README.md`](discarded/README.md).
+| | Energy (% of always on) | Unmet traffic (%) | Coverage in 9-18 h |
+|---|---|---|---|
+| STID forecast used as is | 77.5 | 2.27 | 52% |
+| STID + scheduled conformal bound (proposal) | 79.7 | **0.91** | **92%** (target 90%) |
 
-## Pipeline
+![Energy against unmet traffic: STID, the proposal swept over eps, the oracle](results/costs/energy/energy_frontier_h10.png)
 
-```
-milan_raw.csv --(convert)--> datasets/MILAN --(train x10 seeds)--> checkpoints/
-                                   |                                     |
-                                   +--(make_split_view val)--> datasets/MILAN_val
-                                                                         |
-                                  checkpoints --(eval_split on val)--> checkpoints_eval/
-                                                                         |
-   checkpoints (test preds) + checkpoints_eval (val preds) --> analysis, plots, conformal bounds, schedule, energy
-```
+*Energy against unmet traffic. Red: the proposal swept over `eps`. Diamonds: the plain STID forecast and the adopted point. Black: the oracle that knows the true traffic.*
 
-The conformal margin must be calibrated on data the model did not use for the test. The same 10 checkpoints are therefore run on the val split (exposed as "test" in a view), so calibration and evaluation use the same models and z-score statistics.
+**Contribution:** the bound does not save energy compared with the plain forecast: STID lies on the frontier of the proposal. What the bound adds is a **declared coverage that is verified on the test** and holds across activity levels, hours and days, plus a single parameter (`eps`) that sets the trade-off. At the adopted point, about +2 energy points cut the unmet traffic by 60%.
 
-## Repository layout
+## Data
+
+- Milan, November 2013: 2500 cells (50x50 grid), 10-min steps, split chronologically 60/20/20 into train / val / test. The test covers about 4.9 days (Tue-Sat).
+- `y` is an **activity index** (Internet, calls and SMS) in arbitrary units [a.u.]: it is neither bytes nor power. More in [docs/DATA_NOTES.md](docs/DATA_NOTES.md).
+
+## Metrics
+
+| Metric | Definition |
+|---|---|
+| coverage | share of (window, cell) pairs with true <= bound |
+| unmet % | sum(max(true - bound, 0)) / sum(true) |
+| over-provisioning % | sum(max(bound - true, 0)) / sum(true) |
+| energy % | energy of a policy (switching included) / energy of the always-on cell, from the power model |
+| MAE, RMSE [a.u.], WAPE | point-forecast accuracy |
+
+The two cost metrics (unmet and over-provisioning) are always reported separately, with no weight between them.
+
+## Repository
 
 ```
-src/
-  data/       convert_milan_to_basicts.py, make_split_view.py
-  training/   train_STID.py, eval_split.py
-  analysis/   analyse_result.py, conformal_eval.py, schedule_conformal.py, schedule_final_metrics.py,
-              schedule_select_val.py, energy_model.py, energy_eval.py
-  plotting/   plot_timeseries.py, plot_signed_error.py, plot_signed_error_conformal.py, plot_concentration.py,
-              plot_confident.py, busiest_levels.py, decile_representation.py
-scripts/      setup.sh (venv + dependencies), slurm/run_train.sh, run_eval.sh (job arrays, seeds 0-9)
-docs/         SETUP.md, CLUSTER_GUIDE.md (UniTrento GPU cluster), DATA_NOTES.md, LITERATURE.md (sources of the energy model)
-datasets/     MILAN, MILAN_val (+ ETTh1, format reference)
-results/      RESULTS_ANALYSIS.md, final_metrics/ (schedule), costs/ (energy), figures/
-discarded/    methods tried and not adopted: src/ and results/ with the same layout
-requirements.lock   pinned environment (used by scripts/setup.sh)
+src/data/        convert_milan_to_basicts.py, make_split_view.py
+src/training/    train_STID.py, eval_split.py
+src/analysis/    analyse_result.py         accuracy and baselines
+                 conformal_eval.py         conformal methods compared (global / by level / by spread)
+                 schedule_conformal.py     adopted bound: by level + 90/75 schedule
+                 schedule_final_metrics.py STID vs scheduled vs fixed 90/75, per horizon x window
+                 schedule_select_val.py    horizon/window chosen on val only
+                 energy_model.py, energy_eval.py   power model, policies, oracle
+src/plotting/    figures in results/figures/
+results/         RESULTS_ANALYSIS.md, figures/, final_metrics/, costs/energy/
+discarded/       methods tried and not adopted (code + results), see discarded/README.md
+docs/            SETUP.md, CLUSTER_GUIDE.md, DATA_NOTES.md, LITERATURE.md
 ```
-
-Checkpoints (`checkpoints/`, `checkpoints_eval/`) and job logs (`out_*.log`, `eval_*.log`) are git-ignored. Analysis scripts create their output folders.
-
-## Setup
-
-Tested on the UniTrento `baldo` SLURM GPU cluster, Python 3.11, CUDA 12.4.
-
-```bash
-chmod +x scripts/setup.sh && ./scripts/setup.sh
-source .venv/bin/activate
-python -c "import torch, basicts; print(torch.cuda.is_available())"   # False on the login node is normal
-```
-
-More: [`docs/SETUP.md`](docs/SETUP.md), [`docs/CLUSTER_GUIDE.md`](docs/CLUSTER_GUIDE.md).
 
 ## Run, step by step
 
-From the repository root with the venv active. Every analysis command takes the calibration data `--cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"`, abbreviated `CAL` below.
+Environment: Python 3.11, CUDA 12.4, UniTrento `baldo` SLURM cluster ([docs/SETUP.md](docs/SETUP.md), [docs/CLUSTER_GUIDE.md](docs/CLUSTER_GUIDE.md)).
 
-**0. Clean previous runs (optional)**
 ```bash
-rm -rf checkpoints checkpoints_eval datasets/MILAN_val
-rm -f out_*.log eval_*.log logs/*.log
-```
-Do **not** delete `datasets/MILAN` unless you still have `milan_raw.csv`: its `.npy` files are the only copy of the data (back up with `cp -r datasets/MILAN ~/MILAN_backup`).
+./scripts/setup.sh && source .venv/bin/activate
 
-**1. Convert the data (only with the CSV)**
-```bash
+# data (the conversion is needed only if milan_raw.csv is available; datasets/MILAN is the only copy otherwise)
 python src/data/convert_milan_to_basicts.py
-```
-Pivots `time, cell_id, y` to `[T, N]`, fills missing timestamps and NaN with 0, builds 4 time features, splits 60/20/20. Writes `datasets/MILAN/{train,val,test}_{data,timestamps}.npy`, `meta.json` and `cell_ids.npy` (needed by `--exclude`; **missing** in the current copy, so `--exclude` reads `milan_raw.csv`).
+python src/data/make_split_view.py --split val                 # datasets/MILAN_val, used for calibration
 
-**2. Create the val view**
-```bash
-python src/data/make_split_view.py --split val      # writes datasets/MILAN_val
-```
-
-**3. Train 10 seeds, then evaluate them on val**
-```bash
+# 10 seeds, then the same checkpoints on val
 TRAIN=$(sbatch --parsable scripts/slurm/run_train.sh)
 sbatch --dependency=afterok:$TRAIN scripts/slurm/run_eval.sh val
-squeue -u $USER
-# when the jobs end, keep the logs where analyse_result.py reads them:
 mkdir -p logs && mv out_*.log eval_*.log logs/
-```
-Each seed trains up to 100 epochs with early stopping; the best checkpoint has the lowest validation MAE. Output: `checkpoints/STID_MILAN/seed<k>/<run>/` (with `test_results/{prediction,targets}.npy`) and `checkpoints_eval/MILAN_val/seed<k>/...`. Check that both counts are 10:
-```bash
-ls checkpoints/STID_MILAN/seed*/*/STID_best_val_MAE.pt | wc -l
-ls checkpoints_eval/MILAN_val/seed*/*/test_results/prediction.npy | wc -l
-```
-A failed seed: read `out_<jobid>_<seed>.log` and rerun `sbatch --array=<seed> scripts/slurm/run_train.sh`; if its checkpoint already existed, delete that seed's folder first, otherwise `eval_split.py` finds two.
 
-**4. Accuracy and plots**
-```bash
+# analysis (CAL = --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*")
 python src/analysis/analyse_result.py
-python src/plotting/plot_timeseries.py        # --horizon 6, --cells ..., --band 1.645
-python src/plotting/plot_signed_error.py      # --horizon 6, --cell 1800, --seed 0
-```
-`analyse_result.py` prints sanity checks, a table (MAE, RMSE, WAPE) of two baselines, each seed and the ensemble mean, and how informative the ensemble spread is; the learning curves read `logs/out_*.log` (`--logs`). `plot_signed_error.py` also prints bias, MAE and the time of the largest mean error. The checks must pass: `max |targets - raw test|` about 0 (here 0.0005), `windows evaluated: 709 of 709`, `cells evaluated: 2500 of 2500`, recomputed normalized MAE equal to BasicTS for every seed.
-
-**5. Conformal upper bounds**
-```bash
-python src/analysis/conformal_eval.py --horizon 1 CAL      # 10 min; --horizon 3 for 30 min
-```
-Calibration is the val split, evaluation the whole test. For targets 90 / 95 / 99%, one row per method (`point`, `gaussian ensemble (uncalibrated)`, `conformal global`, `conformal by level`, `conformal / spread`, `conformal by level / spread`):
-
-| Column | Meaning | Good value |
-|---|---|---|
-| `cover` | coverage over (window, cell) pairs | about 1 - eps |
-| `margin`, `marg%` | mean (bound - prediction), in [a.u.] and relative | small at equal coverage |
-| `level / clock / day min/max` | worst and best coverage over level deciles, 4-hour blocks, days | min close to max |
-
-It also prints the within-level Spearman between ensemble spread and |error|, and a per-day table.
-
-**6. Time-of-day schedule and final metrics**
-```bash
-python src/analysis/schedule_conformal.py --horizon 1 --day_start 9 --day_end 18 CAL
+python src/analysis/conformal_eval.py --horizon 1 CAL
+python src/analysis/schedule_conformal.py --horizon 1 CAL
 python src/analysis/schedule_final_metrics.py CAL
 python src/analysis/schedule_select_val.py --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-```
-- `schedule_conformal.py`: coverage 90% inside a daytime window and 75% outside, margins calibrated per period and per predicted-level decile (defaults: the adopted window 9-18 h, `--day_eps 0.10`, `--night_eps 0.25`; the other scripts import these defaults).
-- `schedule_final_metrics.py`: for 3 horizons x 3 windows (`--horizons`, `--windows`, for example `--horizons 1 --windows 9-18`), compares STID, the scheduled bound and the margin fixed at 90 % / 75 % on the average of unmet and over-provisioning (50 / 50), unmet only and over-provisioning only, for all hours, window hours and other hours. One figure and one printed table per combination; no CSV.
-- `schedule_select_val.py`: chooses horizon and window **without loading the test set** (3 contiguous blocks of val, margins calibrated on the others with a 24 h gap; `--n_folds`, `--gap_steps`, `--ref_horizon`, `--ref_window`) and **without a weight**: a candidate replaces the reference only if it has lower unmet and lower over-provisioning in every fold. Figure and printed table only. Run it on the cluster, where `MILAN_val` is a link to the data.
-- **Chosen configuration: horizon 10 min, window 9-18 h.** Motivation, table and limits: [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md). Adding J and redoing the choice on val only give the same result.
-
-**7. Energy model, partial shutdown, distance from the optimum**
-```bash
-python src/analysis/energy_eval.py --horizon 1 CAL               # add --sensitivity for the variants
-```
-*Model* (`energy_model.py`, numpy only). Each cell is one macro base station with 12 shutdown units (3 sectors x 4 carriers or TRX chains) and the linear power model of EARTH (Auer et al., D2.3; eq. (3) of the 5G energy survey of López-Pérez et al., IEEE COMST 2022), shaped as agreed with the supervisor: an active unit draws `P0` plus a part proportional to its load, a sleeping unit `P_sleep`. Only two ratios matter, the fixed share `P0 / (P0 + dp P_max)` and the sleep share `P_sleep / (P0 + dp P_max)`: the defaults (`P_max` 20 W, `dp` 4.7, `P0` 80 W, `P_sleep` 40 W) give 0.46 and 0.23, computed from the parametric model of Golard et al. (IEEE 2024, fitted on 2023 equipment) for a 4T4R LTE cell, and a 2.1 kW site as in that paper; the EARTH values (`P0` 130 W, `P_sleep` 75 W: 0.58 and 0.33, 2010 equipment) are a sensitivity variant. A decision is a **level** = number of active units (1 to 12; the cell is never switched off, so it keeps coverage and no neighbour absorbs its traffic); the capacity is proportional to the active units (carrier shutdown, survey Sect. VII; capacity proportional to the active layers in Golard et al.). `N_TRX` only changes the granularity (6 and 24 are variants); 64 antennas would need the massive MIMO model of the survey (eq. 5-8), not this one. Sources: [`docs/LITERATURE.md`](docs/LITERATURE.md).
-
-*Choices* (each follows a rule, none is tuned): activity proportional to load and one macro site per cell (the dataset has nothing else); capacity of a fully on cell = the maximum of its activity on val (`--cap_headroom` 1.0 x `--cap_q` 1.0); a wake-up costs the woken units at full power for `--wake_steps` steps (default 0.1 = one minute, 35 Wh per whole cell, still far above the sub-second activation times of the survey; **not measured**; `--kappa_wh` overrides it; 0 and 1 = a whole 10-min step are sensitivity variants); the global on/off scenario only with `--with_onoff`.
-
-*Scripts*
-- `energy_eval.py`: compares always on; the **baseline**, the plain STID forecast (no parameter, no calibration, no time bands); **our method**, the forecast + additive conformal level margin **with the adopted time-of-day schedule** (margins calibrated per period, window `--day_start`-`--day_end`, default 9-18 h: `eps` inside the window and `eps x night_eps / day_eps` outside, i.e. 2.5 x eps, so the two bands keep the 90 % / 75 % ratio along the sweep (eps above 0.396 would push eps outside past 0.99 and is dropped); `eps` = 0.10 is the adopted point); and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). It reports energy %, unmet %, switching and coverage (all values, 10th percentile over cells, 5 busiest cells). STID is one point; our method is swept over `eps`. **No weight between energy and unmet is used to compare the methods**: `--lams` only traces the points of the optimal frontier (the oracle minimises `lam * unmet + (1 - lam) * energy` for each value). `--sensitivity` repeats the main comparison (without the optimum) for `--cap_headroom` 1.2 / 1.5, `--wake_steps` 0 / 1, `--n_trx` 6 / 24, the EARTH values `--p0 130 --p_sleep 75` and a deeper sleep `--p_sleep 24`.
-- Main comparison (`energy_adopted.csv`, printed as "main comparison", diamonds in the frontier, per-cell figure): STID, our method at the adopted point `eps` 0.10 (fixed in advance, not chosen on test) and our method **at the energy of STID** (metrics interpolated between the two `eps` around it), i.e. "same energy, which QoS?"; each row also gives the energy of the optimum at the same unmet traffic.
-- Grid: `--eps_grid` 0.0005-0.39, denser at 0.2-0.3 where the energy of STID falls (eps inside the window; `day_eps` is always added). Coverage is reported over all values, inside and outside the window; the per-cell coverage (`energy_cell_coverage.csv`) is computed on the window hours, with the `*_out_%` columns for the other hours. The dynamic programming was checked against a brute-force search on synthetic data (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
-
-**Optional plots**
-```bash
-python src/plotting/plot_confident.py --horizon 1 --eps 0.05 CAL
-python src/plotting/busiest_levels.py --horizon 1 CAL
-python src/plotting/decile_representation.py --horizon 1 CAL       # one cell per activity decile, with the bound
-python src/plotting/plot_signed_error_conformal.py --horizon 1 CAL # signed error of the conformal bound
-python src/plotting/plot_concentration.py
+python src/analysis/energy_eval.py --horizon 1 --sensitivity CAL
 ```
 
-## Where the outputs go
+- `--horizon` is 1-based: 1 = 10 min.
+- The calibration uses the **same** checkpoints run on the val split, so calibration and test share models and normalisation.
+- Check after training: `analyse_result.py` must print `709 of 709` windows and `2500 of 2500` cells.
 
-| Script | Output |
-|---|---|
-| `analyse_result.py` | `results/figures/accuracy/analysis.png` |
-| `plot_confident.py`, `busiest_levels.py`, `decile_representation.py` | `results/figures/conformal/confident_pred.png`, `busiest_levels.png`, `decile_representation.png` |
-| `plot_signed_error.py`, `plot_signed_error_conformal.py` | `results/figures/accuracy/signed_error.png`, `signed_error_conformal.png` |
-| `schedule_conformal.py` | `results/figures/schedule/schedule_busiest.png` (kept) and `schedule_summary.png` (generated, not kept in the repository) |
-| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/schedule_final_metrics_h<min>_w<start>-<end>.png`, one per combination |
-| `schedule_select_val.py` | `results/final_metrics/selection_val/selection_val.png` |
-| `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_adopted.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`/`.png`, `energy_frontier_h10.png`) |
-
-`plot_timeseries.py` and `plot_concentration.py` write to `results/figures/accuracy/` and `results/figures/data/`; their outputs are not kept. Paths can be changed with `--out` / `--out_dir`. Discarded scripts write under `discarded/results/`.
+Optional figures: `src/plotting/*.py` (same `CAL` arguments), output in `results/figures/`.

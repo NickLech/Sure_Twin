@@ -1,200 +1,166 @@
-# Results analysis (run of 14 Nov 2026; sections 8-9 updated 27-28 Nov 2026; section 8.1 added 1 Dec 2026)
- 
-What the numbers printed by `analyse_result.py`, `plot_signed_error.py` and `conformal_eval.py` show, and what they do and do not prove.
- 
-Setup: 10 STID seeds, 2500 cells, test = 709 windows (about 4.9 days: Tue, Wed, Thu, Fri, partial Sat), calibration = val split (also 709 windows). All values are in the original activity-index scale [a.u.] (arbitrary units, see `docs/DATA_NOTES.md`); mean activity on the test is about 155 [a.u.] per cell and step.
+# Results
 
- ---
- 
-## 1. Is the pipeline consistent?
- 
-| Check | Result | Reading |
-|---|---|---|
-| `max abs(targets - raw test)` | 0.0005 | The inverse z-score reproduces the raw data up to float32 rounding: the scaler is correct. |
-| Windows evaluated | 709 of 709 | The last-batch fix dropped nothing. |
-| Cells evaluated | 2500 of 2500 | No cell excluded. |
-| Normalized MAE recomputed vs BasicTS | identical for all seeds | Predictions and targets loaded by our scripts are the ones BasicTS evaluated. |
- 
-Conclusion: the numbers below come from a consistent pipeline.
- 
-Calibration (val) vs evaluation (test) difficulty: the normalized MAE is about 0.296 on val against about 0.268 on test (about 10% higher). Val is therefore a harder split than test. This matters in section 5.
- 
+Test split: 709 windows (about 4.9 days, Tue-Sat) x 2500 cells, horizon 10 min unless stated. Calibration: val split, same 10 checkpoints. Mean activity: about 155 [a.u.] per cell and step.
+
+Each section gives the claim, the numbers behind it and the file that shows it.
+
 ---
- 
-## 2. Forecast accuracy
- 
+
+## 1. The pipeline is consistent
+
+- The inverse z-score reproduces the raw test data: max error 0.0005, which is float32 rounding.
+- All 709 windows and 2500 cells are evaluated.
+- The normalised MAE recomputed by our scripts equals the BasicTS one for every seed.
+
+Printed by [analyse_result.py](../src/analysis/analyse_result.py); details in [DATA_NOTES.md](../docs/DATA_NOTES.md).
+
+## 2. STID is a good forecaster, and the ensemble barely helps
+
 | Model | MAE [a.u.] | RMSE [a.u.] | WAPE |
 |---|---|---|---|
 | last value | 27.04 | 65.71 | 0.173 |
 | seasonal naive (24 h) | 28.61 | 73.49 | 0.183 |
-| seeds 0-9 | 16.30 - 16.76 | 38.59 - 40.06 | 0.105 - 0.107 |
-| ensemble mean | 16.32 | 38.84 | 0.105 |
- 
-What it shows
-- STID beats the best naive baseline by about 40% in MAE (27.04 to 16.32), and the seasonal baseline by about 43%. The model learns something beyond persistence.
-- The table is averaged over the 12 horizons (10 to 120 min). Per horizon (MAE in a.u., read from the "MAE per horizon" panel of `results/figures/accuracy/analysis.png`, approximate values): the ensemble goes from about 13.6 at 10 min to about 18.0 at 120 min; last value from about 16.7 to about 37; seasonal naive stays flat at about 28.5. The gain over last value is therefore about 19% at 10 min and about 51% at 120 min. Last value beats seasonal naive only up to about 70 min, which is why it looks better in the average.
-- Seeds are consistent (MAE spread about 2.8%), with two groups: seeds 4, 5, 7, 9 are slightly worse (MAE 16.63 - 16.76 a.u.) than the rest (16.30 - 16.39 a.u.).
-- The ensemble is about 1% better than the average member (average MAE of the seeds is 16.48 a.u.) but **not better than the best seed** (seed 6: MAE 16.30 a.u., RMSE 38.59 a.u.). Members differ only by initialization, so their errors are highly correlated and averaging gives little.
-The conformal results below are at fixed horizons (10 and 30 min).
- 
----
- 
-## 3. Where does the point forecast err?
- 
-From `plot_signed_error.py` (horizon 10 min, error = pred - true):
-- Mean over all cells: bias -1.95 a.u., MAE of the cell-averaged error 2.32 a.u. The model **under-estimates on average** by about 2 a.u. (about 1 to 2% of mean activity). The 2.32 is the error of the average over cells, not the per-cell MAE (about 16 a.u.).
-- Largest mean error by time of day (in a.u.): -6.82 at 11:10 (all days), -7.87 at 01:00 (weekdays only).
-- These clock profiles are averages over only 4 to 5 days, so single points are noisy; read them as "under-estimation appears at some times of day", not as a stable pattern.
-Link with section 4: the point forecast is under the truth only 48% of the time (coverage 0.518), yet the mean error is negative. The error distribution is therefore skewed: typical errors are small and balanced, but the rare large positive deviations (spikes) are under-estimated and pull the mean down. This is why a symmetric margin is not enough.
- 
----
- 
-## 4. Can the point forecast or the ensemble be used as an upper bound?
- 
-Target coverage 90 / 95 / 99%, test set:
- 
-| Method | h = 10 min | h = 30 min |
-|---|---|---|
-| point (no margin) | 0.518 | 0.520 |
-| gaussian ensemble (mean + z * std) | 0.566 / 0.578 / 0.601 | 0.575 / 0.590 / 0.616 |
- 
-- The point forecast is above the truth about half of the time, as expected: using it as a bound violates QoS in almost half of the cases.
-- The Gaussian bound built on the ensemble spread is far from the target (57% when 90% is promised, 60% when 99% is promised). Its margin is tiny (1.6 to 4.1 a.u.) because the seeds agree with each other.
-- The two-sided band mean +/- 1.645 std covers only 0.171 of the data (nominal 0.90). This is the clearest evidence: ensemble disagreement measures only the variability from initialization, not the real prediction uncertainty (noise, bursts), which all members miss in the same way.
-Spread is weakly informative:
-- Overall correlation between std and |error| is 0.375, but inside a predicted-level decile the Spearman correlation drops to 0.11 (10 min) and 0.15 (30 min). Most of the 0.375 comes from the level: busy cells have both larger spread and larger errors.
-- Only the extreme deciles retain some signal (about 0.24 to 0.30 for the lowest and highest).
-Conclusion: an uncalibrated bound is unsafe and the ensemble spread is not a reliable uncertainty measure. Calibration on held-out data is required.
- 
----
- 
-## 5. Conformal upper bounds
- 
-### 5.1 Horizon 10 min
- 
-| Method | cover 90% | margin [a.u.] (% of mean) | cover 95% | margin [a.u.] (% of mean) | cover 99% | margin [a.u.] (% of mean) |
-|---|---|---|---|---|---|---|
-| conformal global | 0.917 | 23.5 (15.1%) | 0.961 | 49.1 (31.5%) | 0.993 | 144.0 (92.6%) |
-| **conformal by level** | 0.918 | 27.5 (17.6%) | 0.963 | 41.6 (26.7%) | 0.993 | 85.6 (55.0%) |
-| conformal / spread | 0.915 | 32.6 (20.9%) | 0.961 | 52.0 (33.4%) | 0.993 | 116.6 (74.9%) |
-| conformal by level / spread | 0.914 | 34.7 (22.3%) | 0.960 | 54.0 (34.7%) | 0.993 | 114.9 (73.8%) |
- 
-### 5.2 Horizon 30 min
- 
-| Method | cover 90% | margin [a.u.] (% of mean) | cover 95% | margin [a.u.] (% of mean) | cover 99% | margin [a.u.] (% of mean) |
-|---|---|---|---|---|---|---|
-| conformal global | 0.919 | 26.5 (17.0%) | 0.962 | 55.3 (35.5%) | 0.993 | 160.4 (103.0%) |
-| **conformal by level** | 0.919 | 30.8 (19.8%) | 0.962 | 46.9 (30.1%) | 0.994 | 96.0 (61.7%) |
-| conformal / spread | 0.917 | 36.6 (23.5%) | 0.962 | 58.9 (37.8%) | 0.993 | 132.2 (84.9%) |
-| conformal by level / spread | 0.917 | 38.0 (24.4%) | 0.962 | 59.4 (38.2%) | 0.993 | 126.1 (81.0%) |
- 
-### 5.3 What this shows
- 
-1. **Calibration on val transfers to test.** Every conformal method reaches at least the target on test. It slightly over-covers (for example 0.918 vs 0.90, 0.963 vs 0.95, 0.993 vs 0.99). This is the safe direction and is consistent with val being the harder split (section 1): the calibration errors are a bit larger than the test errors.
-2. **The global margin hides a strong heterogeneity.** The overall coverage is right, but by predicted level it ranges from 0.666 to 0.999 at 90% (0.782 to 1.000 at 95%, 0.947 to 1.000 at 99%). A constant margin is far too large for low-activity predictions (coverage about 100%) and too small for high ones. Presumably the undercovered group is the highest-level cells, which are also the most critical for QoS. The extremes (min/max) are read from the table; the script does not say which decile is which.
-3. **Level-conditional calibration fixes it.** `conformal by level` brings the level coverage to 0.905 - 0.924 (90%), 0.956 - 0.965 (95%) and 0.992 - 0.995 (99%), and also keeps the clock-block range (0.906 - 0.941 at 90%) and day range (0.912 - 0.926) narrow.
-4. **It is also the cheapest among the uniform methods.** At 95% and 99% it has a smaller margin than the global one (41.6 vs 49.1 a.u.; 85.6 vs 144.0 a.u. at 10 min), because it does not waste margin on low-activity cells. At 90% the global margin is smaller (23.5 vs 27.5 a.u.), but only at the price of the 0.67 coverage in the top level.
-5. **Dividing by the ensemble spread does not help.** Margins are larger (for example 52.0 and 54.0 vs 41.6 a.u. at 95%, 10 min) and uniformity is not better: the clock-block range gets wider (0.883 - 0.965 vs 0.906 - 0.941 at 90%). This is what section 4 predicted: spread carries little information beyond the level.
-6. **The price of safety grows fast with the target.** At 10 min the margin is 17.6% of mean activity at 90%, 26.7% at 95% and 55.0% at 99%. At 30 min it is 19.8%, 30.1% and 61.7%. Going from 95% to 99% roughly doubles the margin: the error distribution has a heavy tail. The dependence on horizon is mild (about 12% more margin from 10 to 30 min).
-7. **Per-day coverage is uniform, including Saturday.** At 95%, 10 min: Tue 0.960, Wed 0.957, Thu 0.965, Fri 0.969, Sat 0.963. Saturday has about 22% less activity (129 vs 166 a.u. on Tue) and lower MAE (11.9 vs 14.2 to 15.1 a.u.) and keeps the coverage. Per-day numbers at 30 min are equivalent (0.957 - 0.969).
----
- 
-## 6. What this does and does not prove
- 
-Supported
-- The ensemble is clearly better than naive forecasts, and the pipeline is internally consistent.
-- Neither the point forecast nor the ensemble spread gives a valid upper bound; a calibrated margin is necessary.
-- With level-conditional conformal calibration on a held-out split, the empirical coverage on the test matches the target, uniformly across levels, hours of the day and days.
-- The cost of the bound is quantified: about 18% to 20% extra over the prediction for 90%, 27% to 30% for 95%, 55% to 62% for 99%.
-Not supported (limits)
-- **Short test.** Only about 5 days, one partial weekend day, no holidays or events. Coverage on rare or anomalous days is not tested; a stress test with synthetic modified days (bursts, noise, time shift) is not part of the current repository.
-- **Dependence.** Neighbouring windows and cells are strongly correlated, so the effective sample size is much smaller than the 709 x 2500 values; the finite-sample conformal guarantee assumes exchangeability, which does not hold exactly for time series. The 99% results in particular rely on few independent tail events.
-- **Marginal, not per-cell.** Coverage is computed over all cells and windows together (with checks per level, hour and day). Individual cells were looked at only in the plots of a few cells, and they show the limit: the busiest cells are under-covered (at every nominal level from 70% to 95% the 5 busiest cells are below it, in `busiest_levels.png` they cover 0.81 - 0.90 against 95% and 0.60 - 0.89 over the levels 70 - 95%; 0.57 - 0.76 against 0.90 in 9-18 h in `schedule_busiest.png`), while the median cell (0.952) and a quiet one at the 5th percentile (0.937) are close to the 95% target in `confident_pred.png`. Overall coverage on all cells is on target (0.963 at 95%). Coverage over all the individual cells was not measured.
-- **Distribution shift.** Here val is harder than test, which favours safety. If the shift went the other way (test harder than val), coverage would fall below target.
-- **Energy is modelled, not measured.** The margin is in activity units [a.u.]; the energy model of section 10 converts levels into watts with a linear power model (EARTH form, Golard et al. 2024 ratios), but its parameters, the mapping from activity to load and the wake-up cost are assumptions (see section 10).
-- **Configuration chosen on the test set (checked).** Horizon and window of the schedule (section 8) were first compared on the test set. The choice was then redone on val only (section 8.1) and gave the same result, so the test numbers are not biased by it.
----
- 
-## 7. Suggested next steps
- 
-1. Control the unmet traffic directly: conformal risk control with the unmet-traffic fraction as loss, to get a guarantee on the limit the operator fixes (section 10).
-2. Add the baselines that are still missing (periodic profile of the same hour, conformal quantile regression, adaptive conformal inference) with the same energy model, and bootstrap confidence intervals over days and cells.
-3. If more data become available, extend the test (holidays, events) and consider an online/adaptive recalibration against drift. The stress test on modified days is not planned: ordinary days are assumed. Whether to quantify and fix the coverage of the busiest cells is an open decision.
+| single seeds | 16.30 - 16.76 | 38.59 - 40.06 | 0.105 - 0.107 |
+| **ensemble mean** | **16.32** | **38.84** | **0.105** |
 
+- STID has about 40% less MAE than the naive baselines. The gain grows with the horizon: about 19% at 10 min and about 51% at 120 min, compared with last value.
+- The ensemble is about 1% better than the average seed but not better than the best seed. The seeds make nearly the same errors.
 
----
+![Learning curves, MAE per horizon, pred vs true, busiest/median/quiet cell, MAE by time of day, residuals](figures/accuracy/analysis.png)
 
-## 8. Time-of-day schedule (final configuration)
+*How to read it:*
+- *Top centre:* the gap to the baselines grows with the horizon.
+- *Bottom centre:* the error is largest in daytime.
+- *Bottom right:* residuals are centred but have a long negative tail (spikes under-estimated), which section 3 builds on.
 
-Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md) (figures `schedule_final_metrics_h<min>_w<start>-<end>.png`).
+## 3. The forecast cannot be used as an upper bound
 
-Two metrics, both dimensionless percentages of the total activity on the test set:
-- **unmet** = sum(max(true - bound, 0)) / sum(true): activity not covered (lower = safer);
-- **over-provisioning** = sum(max(bound - true, 0)) / sum(true): capacity reserved but unused (lower = less waste).
+| Bound | coverage (target 90 / 95 / 99%) |
+|---|---|
+| point forecast | 0.52 |
+| ensemble mean + z x std (Gaussian) | 0.57 / 0.58 / 0.60 |
 
-Chosen configuration, horizon 10 min, window 9-18 h, scheduled and calibrated per period (test set):
+- The forecast is above the truth only half of the time. The errors are skewed: they are small in general, but traffic spikes are under-estimated (mean bias -2 a.u.).
+- The **spread of the ensemble is not an uncertainty measure**. The band mean +/- 1.645 std covers 17% of the data instead of 90%. Within a predicted-level decile, the Spearman correlation between spread and |error| is only 0.11, so the spread mostly encodes the level of the cell.
 
-| | Unmet (%) | Over-provisioning (%) |
-|---|---|---|
-| inside the window (9-18 h) | 1.06 | 16.60 |
-| other hours | 2.62 | 9.08 |
+**Consequence:** the bound needs a margin calibrated on held-out data.
 
-Differences between the three windows are small (at most 0.55 percentage points in over-provisioning and 0.03 in unmet at 10 min), so the choice of the window is a marginal optimization; shorter horizons are clearly better. Note that the "window" and "other hours" metrics are computed on different sets of hours for each window, so the comparison between windows is not strictly like-for-like. These percentages are expressed in activity units, not in energy.
+Evidence: [signed_error.png](figures/accuracy/signed_error.png); the full table is printed by [conformal_eval.py](../src/analysis/conformal_eval.py).
 
-Refinements of the margin (busy gate, finer bins on the busiest decile) were tested and not adopted: see [`discarded/README.md`](../discarded/README.md).
+## 4. A conformal margin per predicted level gives the target coverage everywhere
 
-Per-cell coverage: the targets (90% / 75%) hold on all cells and windows together and per level, hour and day, not per individual cell. `figures/schedule/schedule_busiest.png` shows it: the 5 busiest cells have a coverage of 0.57 - 0.76 in 9-18 h (target 0.90) and 0.72 - 0.77 outside (target 0.75). The guarantee is marginal, as stated in section 6, and the cells with the most traffic, which matter most for QoS, are the ones under-covered inside the window: the top decile of the predicted level groups cells with very different activity (from about 400 a.u. up to several thousand), so a single margin cannot fit all of them.
+Horizon 10 min. "Range by level" = worst and best coverage over the 10 predicted-level deciles, at the 90% target.
 
-### 8.1 Choice of horizon and window on val only
+| Method | coverage 90 / 95 / 99% | margin [a.u.] at 90 / 95 / 99% | range by level (90%) |
+|---|---|---|---|
+| conformal, global | 0.917 / 0.961 / 0.993 | 23.5 / 49.1 / 144.0 | 0.666 - 0.999 |
+| **conformal, by level** | 0.918 / 0.963 / 0.993 | 27.5 / 41.6 / 85.6 | **0.905 - 0.924** |
+| conformal / spread | 0.915 / 0.961 / 0.993 | 32.6 / 52.0 / 116.6 | wider |
 
-`src/analysis/schedule_select_val.py` repeats the comparison on the val split only (3 contiguous folds of about 1.6 days; margins calibrated on the other folds, leaving a 24 h gap; the test set is not loaded), without any weight: a candidate replaces 10 min / 9-18 h only if it has lower unmet and lower over-provisioning (all hours) in every fold. Figure: `results/final_metrics/selection_val/selection_val.png`. Result: 10 min beats 20 and 30 min on both metrics in every fold; between windows there is a trade-off (a wider window has less unmet and more over-provisioning), so the window is a policy choice and the reference 9-18 h is kept. Details and tables: [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md).
+- **Calibration transfers from val to test.** Coverage is on target or slightly above it, which is the safe direction: val is about 10% harder than test.
+- **A global margin is right only on average.** It covers about 100% at low levels and 67% at the highest level, i.e. on the busiest cells, which matter most for QoS. The margin per level makes the coverage uniform across levels, 4-hour blocks (0.906 - 0.941) and days (0.912 - 0.926, Saturday included).
+- **The margin per level is also cheaper at high targets:** 41.6 against 49.1 a.u. at 95%, 85.6 against 144.0 a.u. at 99%, because it wastes no margin on quiet cells.
+- **Dividing by the spread costs more and gives no gain** (see section 3).
+- **The price of safety grows fast.** The margin is 18%, 27% and 55% of mean activity at 90%, 95% and 99%: the errors have a heavy tail. At 30 min the margin is about 12% larger.
 
----
+Evidence: [decile_representation.png](figures/conformal/decile_representation.png) (one cell per activity decile with its bound), [confident_pred.png](figures/conformal/confident_pred.png), [signed_error_conformal.png](figures/accuracy/signed_error_conformal.png).
 
-## 9. Sleep costs (first model, superseded by section 10)
+**Limit: the guarantee is marginal, not per cell.** The 5 busiest cells cover 0.81 - 0.90 against the 95% target ([busiest_levels.png](figures/conformal/busiest_levels.png)): the top decile mixes cells from about 400 to several thousand a.u.
 
-The first cost model (threshold θ, neighbours absorbing the traffic of a sleeping cell at no charge, wake-up cost in cell-steps) was replaced by the energy model of section 10, because those assumptions are not measured. Its scripts are in `discarded/src/` and its results are no longer kept.
+## 5. Time-of-day schedule: 90% in 9-18 h, 75% outside
 
----
+**Rationale:** QoS matters most in business hours, while the night has little traffic and is where shutdown pays off. The margin is calibrated separately per period and per level decile ([schedule_conformal.py](../src/analysis/schedule_conformal.py)).
 
-## 10. Energy model and partial shutdown (runs of 1-3 Dec 2026)
+Horizon 10 min, test, values in % of true activity:
 
-`src/analysis/energy_model.py`, `energy_eval.py`; outputs in `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`, `energy_adopted.csv`, `energy_frontier_h10.png`, `energy_cell_coverage_h10.png`). A relative conformal margin was tested and **discarded** (see below and [`discarded/README.md`](../discarded/README.md)). Horizon 10 min, test set, all 2500 cells.
+| Bound | unmet, all hours | unmet, 9-18 h | over-provisioning, all hours | over-provisioning, other hours |
+|---|---|---|---|---|
+| STID forecast | 5.0 | 4.9 | 3.8 | 4.0 |
+| margin fixed at 90% all day | 1.1 | 1.1 | 17.5 | 18.7 |
+| margin fixed at 75% all day | 2.5 | 2.4 | 8.6 | 9.2 |
+| **scheduled 90 / 75** | 1.8 | **1.1** | 12.8 | **9.1** |
 
-**Model.** Each cell is one macro base station with 12 shutdown units (3 sectors x 4 carriers or TRX chains). The power follows the shape agreed with the supervisor, a step plus a segment growing up to the maximum (linear form of EARTH, Auer et al., D2.3): an active unit draws `P0` 80 W plus `dp` x `P_max` x load (4.7 x 20 W), a sleeping unit 40 W, i.e. the fixed share 0.46 and sleep share 0.23 of Golard et al. (2024), 2.1 kW per site at full load. A decision is a level = number of active units (1 to 12: the cell is never switched off, so it keeps coverage and no neighbour absorbs its traffic); the capacity is proportional to the active units and the capacity of a fully on cell is the maximum of its activity on val. A wake-up costs the woken units at full power for one minute (`wake_steps` 0.1: 35 Wh for a whole cell, charged per unit); decreases are free. Energy is relative to always on, switching included. The reference is the **optimum knowing the true activity** (dynamic programming; `lam` is only its Lagrange multiplier); the policies are the baseline, the plain STID forecast (no parameter, no calibration), and our method, the additive conformal level margin with the adopted time-of-day schedule (margins calibrated per period, `eps` in 9-18 h and 2.5 x `eps` outside, so `eps` = 0.10 is the adopted 90% / 75% point). The main comparison is STID against the adopted point, which was fixed in advance and is not chosen on test; the frontier also shows our method along the `eps` grid.
+The schedule matches the 90% margin inside the window and the 75% margin outside it. Compared with a 90% margin all day, it cuts the night-time waste by half and keeps the same unmet traffic where it matters.
 
-> **Numbers to be updated.** The tables and figures of this section come from the runs of 1-3 Dec 2026, made with the margin at the same `eps` all day (not the 9-18 h schedule), the old grid `eps` 0.002-0.9 and the old power model (EARTH values `P0` 130 W / `P_sleep` 75 W, 6 chains, wake-up of one full 10-min step). `energy_eval.py` now uses the scheduled margin, the grid 0.0005-0.39, the saving obtained at equal unmet and the model above; the CSV files in `results/costs/energy/` must be regenerated (README, step 7) and the numbers below replaced.
+![STID, scheduled bound and fixed 90/75% margins: 50/50 average, unmet, over-provisioning, per time band](final_metrics/horizons_windows/schedule_final_metrics_h10_w9-18.png)
 
-**Choices and what they rest on.** The model reduces to two ratios, the fixed share and the sleep share. The base values 0.46 and 0.23 are computed from the parametric model of Golard et al. (IEEE 2024, eq. 4-12 and Table II, fitted on 2023 equipment) for an LTE 4T4R RRU cell (1.8 GHz, 20 MHz, 40 W per TX chain, FDD), with the shared baseband link kept on when the cell sleeps (0.14 without it); the EARTH values (0.58 and 0.33, 2010 equipment) and a deeper sleep (`p_sleep` 24 W, 0.14) are sensitivity variants. The survey of López-Pérez et al. (IEEE COMST 2022) confirms the linear form (its eq. 3, from EARTH) and puts our `P_sleep / P0` = 0.5 between its sleep modes 2 and 3 (eq. 37: 0.69 and 0.29 of the load-independent power). The units are carriers or TRX chains switched off for minutes (carrier shutdown, survey Sect. VII; layer and band deactivation, Golard Sect. V): 12 = 3 sectors x 4, with 6 and 24 as variants; 64 antennas would need the massive MIMO model of the survey (eq. 5-8). The survey gives activation times well below a second (Fig. 17), so a wake-up of one minute at full power is still conservative; 0 and one full 10-min step are variants. Not in the data: one cell = one macro site, activity proportional to load, capacity sized on the observed peak, the per-unit ratios equal to those of a whole cell (the shared parts are spread over the units), the wake-up cost (not measured). The operating point is the adopted `eps` 0.10, fixed in advance; `lam` only defines the optimum.
+*Read the centre and right panels:*
+- *In 9-18 h, blue (scheduled) has the same unmet as green (fixed 90%).*
+- *In the other hours, blue has the same over-provisioning as yellow (fixed 75%).*
+- *The left panel weighs the two metrics 50/50, which favours STID (see [horizons_windows/README.md](final_metrics/horizons_windows/README.md)).*
 
-Partial shutdown, `lam` = 0.95 (best parameter of each policy, hindsight on test):
+**Horizon and window** (details in [horizons_windows/README.md](final_metrics/horizons_windows/README.md)):
+- **10 min beats 20 and 30 min** on both unmet and over-provisioning, for every window and in every val fold.
+- **The window is a trade-off:** a wider window gives less unmet and more over-provisioning. 9-18 h is a policy choice.
+- The choice was repeated **on val only**, without loading the test set, and gives the same result ([selection_val.png](final_metrics/selection_val/selection_val.png)).
 
-| Policy | param | energy % | unmet % | J | saving obtained |
+**Per-cell limit:** the 5 busiest cells cover 0.57 - 0.76 in 9-18 h against the 90% target ([schedule_busiest.png](figures/schedule/schedule_busiest.png)).
+
+## 6. Energy: partial shutdown driven by the bound
+
+### Model
+
+Full model and sources: [energy_model.py](../src/analysis/energy_model.py), [LITERATURE.md](../docs/LITERATURE.md).
+
+- **Units and levels.** One cell = one macro site with 12 units (3 sectors x 4 carriers / TRX chains). A level is the number of active units, from 1 to 12: the cell is never fully off, so it keeps its coverage.
+- **Capacity.** It is proportional to the active units. A fully on cell has a capacity equal to its maximum activity on val.
+- **Power.** EARTH linear form. An active unit draws `P0` + `dp` x `P_max` x load, a sleeping unit `P_sleep`. The fixed share is 0.46 and the sleep share 0.23, computed from Golard et al. 2024 (4T4R LTE).
+- **Wake-up.** Raising the level costs the woken units at full power for 1 min. This value is not measured.
+- **Policies.** STID uses the forecast as is. The proposal uses the scheduled bound and sweeps `eps` (`eps` in 9-18 h, 2.5 x `eps` outside; `eps` = 0.10 is the adopted point, fixed in advance). The **oracle** knows the true traffic and is solved by dynamic programming: it is a lower bound for any policy with the same levels.
+
+### Results
+
+Data: [energy_adopted.csv](costs/energy/energy_adopted.csv), [energy_policies.csv](costs/energy/energy_policies.csv), [energy_optimal.csv](costs/energy/energy_optimal.csv).
+
+| Policy | energy % | unmet % | coverage (9-18 h / other hours) | oracle energy at the same unmet | share of the oracle saving |
 |---|---|---|---|---|---|
-| always on | | 100.00 | 0.041 | 5.039 | 0% |
-| point / utilisation target tau | 0.7 | 86.78 | 0.147 | 4.479 | 74% |
-| additive conformal margin (eps), adopted | 0.02 | 87.43 | 0.153 | 4.517 | 70% |
-| optimum (true activity) | | 82.07 | 0.053 | 4.153 | 100% |
+| always on | 100.0 | 0.04 | - | - | - |
+| STID forecast | 77.5 | 2.27 | 52% / 52% | 70.1 | 75% |
+| **proposal, `eps` 0.10** | 79.7 | **0.91** | **92% / 77%** | 74.2 | 79% |
+| proposal at the energy of STID (`eps` 0.28) | 77.5 | 2.38 | 74% / 30% | 69.9 | - |
 
-"Saving obtained" = (100 - energy %) / (100 - energy % of the optimum). Always on has unmet traffic (0.041%) because the capacity is the maximum on val and the test exceeds it in places.
+"Share of the oracle saving" = (100 - energy) / (100 - oracle energy at the same unmet).
 
-What it shows
-- **Partial shutdown saves about 13% of the energy with the simple rules and 18% with the optimum** (lam 0.95). The first configuration (free absorption by neighbours, capacity 1.2 x the maximum, wake-up 100 Wh) gave an optimum of 80% of the energy; the new defaults are more conservative.
-- **The rules obtain most of the achievable saving:** 81-91% (lam 0.9), 70-86% (lam 0.95), 47-77% (lam 0.99) over the 7 sensitivity variants (base, `cap_headroom` 1.2 / 1.5, `wake_steps` 0 / 0.25, `p_sleep` 52, `p0` 80 with `p_sleep` 40). The optimum knows the true activity of the next step, so the rest is mostly forecast error that no choice of margin removes.
-- **The two rules are equivalent in energy.** At lam 0.9-0.95 the difference in saving obtained is at most 4 points in the base case (up to 8 in some variants, in both directions), and the margin uses 0.6-2 points more energy than the target at the same unmet traffic. **The conformal margin does not save energy; what it gives is coverage** (below).
-- **Shape of the power model.** The saving comes from the gap between the power of an idle unit and of a sleeping one, not from following the load: the sensitivity variants that change this gap (EARTH values, `p_sleep` 24) are the ones that move the energy most. In the old runs (EARTH base), with the Golard ratios (`p0` 80, `p_sleep` 40, now the base) the optimum was 80.3 / 81.2% (lam 0.9 / 0.95) against 81.6 / 82.1% with EARTH, and the rules obtained 81-85 / 73-81%; with a sleep share of 0.23 and the EARTH fixed share (`p_sleep` 52) the optimum was 73-74% and the rules obtained 82-86% at lam 0.9-0.95.
-- **A relative conformal margin (proportional to the forecast) was tested and discarded** (in the first configuration). At the same eps it used about the same energy (83.49 against 83.67%) and unmet traffic and the same coverage over all cells; it only fixed the 5 busiest cells (95.9% against 86.5% at eps 0.05). The additive margin per level stays (`discarded/README.md`).
-- **Coverage of every cell** (eps 0.05, target 95%; deciles of the mean activity of the cell, 0 = quietest; `energy_cell_coverage_h10.png`):
+![Energy against unmet traffic: STID, the proposal swept over eps, the oracle](costs/energy/energy_frontier_h10.png)
 
-| Policy | all values | worst cell | 1st percentile | 10th percentile | cells > 5 pt below target | decile 0 | decile 5 | decile 9 |
-|---|---|---|---|---|---|---|---|---|
-| additive margin | 96.3% | 81.2% | 88.1% | 92.8% | 2.7% | 95.2% | 96.4% | 96.0% |
-| utilisation target (tau = 0.8) | 94.4% | 46.4% | 80.5% | 89.1% | - | 88.5% | 95.1% | 96.5% |
+*How to read it:*
+- *The orange diamond (STID) lies on the red curve (proposal).*
+- *The red diamond is the adopted `eps` 0.10.*
+- *The vertical gap to the black oracle curve is the saving that no causal policy can reach with this forecast.*
 
-  The additive margin reaches the target on average in every activity decile, but about 2.7% of the cells (68) are more than 5 points below it and the worst cell covers 81%: the guarantee is marginal, not per cell. The utilisation target is much worse on the quiet cells (decile 0: 88.5%, worst cell 46%) because it has no floor for forecasts close to zero. **This is the advantage of the method: a declared and verified coverage for every activity level, at an energy equivalent to the simple rule (within about 2 points at the same unmet traffic).**
-- **At very high lam** (>= 0.995) the margins cannot reach the unmet traffic of the target rule (0.055 against 0.042% at lam 0.999, J 0.149 against 0.139): there the energy of the margins looks better only because unmet traffic is higher.
+What the results show:
+- **No energy gain, no loss.** STID lies on the frontier of the proposal. At the same energy the two have practically the same unmet traffic (2.38 against 2.27%).
+- **What the bound adds is control and a guarantee.** The operator chooses `eps`. At the adopted point, +2.1 energy points cut the unmet traffic from 2.27% to 0.91% (-60%), and the declared coverage holds in every activity decile (mean coverage per decile 90-93% in 9-18 h). STID has no parameter and covers about 50% in every decile.
 
-Claim supported by the data: the conformal margin gives an upper bound with declared and verified coverage per activity level, on a light forecaster, at an energy equivalent to the simple rule (the margin is up to about 2 points above it at the same unmet traffic). Not supported: lower energy.
+![Per-cell coverage in 9-18 h by activity decile, STID against the bound](costs/energy/energy_cell_coverage_h10.png)
 
-Limits: the assumptions above are not measured and energy % / unmet % are model outputs, not measurements; the best parameters are chosen with hindsight on the test set (4.9 days, Tue-Sat); the optimum has perfect foresight, so it is not reachable by any causal policy; the power ratios come from a model fitted on Belgian equipment (Golard et al.: bias 4%, uncertainty +/- 17% for traditional RUs), not from the operator of the Milan data; the on/off scenario (`--with_onoff`) was not rerun in the new configuration; only horizon 10 min was run.
+*Line = mean over the cells of the decile; band = 10th-90th percentile of the cells. The bound stays on the 90% target from the quietest to the busiest decile. The band shows that the guarantee is not per cell.*
+- **Both are about 75-80% of the achievable saving.** The remaining gap to the oracle is forecast error, which no margin removes.
+- **STID has less unmet here (2.27%) than as a bound (5.0%, section 5)** because levels are rounded up to whole units, which adds an implicit headroom.
+- **The conclusion holds under the sensitivity variants** ([energy_sensitivity.csv](costs/energy/energy_sensitivity.csv)). The variants are capacity headroom 1.2 / 1.5, wake-up 0 / 10 min, 6 / 24 units, EARTH power values and deeper sleep. In all of them the proposal costs +1.5 to +2.8 energy points and has 58-62% less unmet traffic than STID. The absolute energy depends mostly on the gap between idle and sleeping power: STID ranges from 68.8% (deeper sleep) to 79.3% (6 units).
+- **Per-cell limit, as in sections 4-5.** In 9-18 h the 10th percentile of cell coverage is 85.6% and 8.3% of the cells are more than 5 points below the 90% target ([energy_cell_coverage.csv](costs/energy/energy_cell_coverage.csv)).
 
+## 7. Contribution and limits
+
+**Contribution.** The proposal turns a light point forecaster into an upper bound with these properties:
+1. **Declared and verified coverage**, uniform across activity levels, hours and days.
+2. **Coverage spent where QoS matters**, through the time-of-day schedule.
+3. **A single parameter** that moves along the energy / unmet frontier without leaving it.
+
+The cost of this guarantee is small and explicit: about 2 energy points for -60% unmet traffic.
+
+**Not claimed:** lower energy than the forecast at the same unmet traffic.
+
+**Limits:**
+- **Short test.** About 5 days, with no holidays or events. Windows and cells are correlated, so the effective sample size is small.
+- **Marginal guarantee.** Coverage is guaranteed over all cells together, not per cell: the busiest cells are under-covered.
+- **Exchangeability.** Conformal prediction assumes it, and time series satisfy it only approximately. Here val is harder than test, which helps; a shift in the other direction would reduce coverage.
+- **Modelled energy.** Energy is a model output: activity is taken as proportional to load, capacity is sized on the val peak, and the wake-up cost is assumed. Only horizon 10 min was run, without the full on/off scenario.
+
+**Next steps:**
+- Risk control on unmet traffic. A first attempt was not adopted: see [discarded/README.md](../discarded/README.md).
+- More baselines: conformal quantile regression, adaptive conformal inference.
+- Bootstrap confidence intervals over days.
+- A longer test period.
+
+Methods that were tried and not adopted are in [discarded/README.md](../discarded/README.md).

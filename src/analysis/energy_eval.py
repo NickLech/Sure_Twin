@@ -1,47 +1,19 @@
 """
-What and why: turns the forecasts into sleep decisions with the power model of energy_model.py and compares the
-plain STID forecast (baseline), our scheduled conformal bound (swept over eps, adopted point eps 0.10 = 90 % / 75 %)
-and the optimum that knows the true activity, to measure how much energy each saves and how much traffic it leaves
-unserved.
+Turns forecasts into partial-shutdown decisions (per cell and step, the fewest active units whose capacity covers the
+estimate) and compares three policies, with no weight between energy and unmet traffic:
+- the plain STID forecast (baseline, one point);
+- the scheduled bound swept over eps (eps in the window, 2.5 x eps outside; eps 0.10 = adopted 90 / 75 %);
+- the oracle that knows the true activity (energy_model.py; --lams only traces its frontier).
+Main comparison: STID, the adopted point and the bound at the energy of STID, each with the oracle energy at the same
+unmet traffic.
 
-Results: results/costs/energy/ - energy_policies.csv,
-energy_optimal.csv, energy_adopted.csv (main comparison), energy_frontier_h<min>.png (unmet vs energy),
-energy_cell_coverage.csv / _h<min>.png (per-cell coverage by activity decile), energy_sensitivity.csv (--sensitivity:
-the main comparison under each variant of the power model); they show where STID and our method lie against the
-optimal frontier, i.e. whether the margin buys energy, QoS or coverage. No weight between energy and unmet traffic
-is used to compare the methods.
+Results: main comparison and per-cell coverage (printed); results/costs/energy/: energy_adopted.csv (main comparison),
+energy_policies.csv, energy_optimal.csv, energy_frontier_h<min>.png, energy_cell_coverage.csv / _h<min>.png (coverage
+per cell and activity decile), energy_sensitivity.csv (--sensitivity: one power-model assumption changed at a time,
+without the oracle). RESULTS_ANALYSIS.md section 6.
 
-Run (from the repository root):
-    python src/analysis/energy_eval.py --horizon 1 \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*" [--sensitivity]
-
-Decision: per cell and step, the lowest LEVEL (active units, see energy_model.py) whose capacity covers the
-estimate. Scenarios: partial shutdown, levels 1 ... N_TRX (default; the cell is never off, so no neighbour has to
-absorb its traffic), and global on/off, levels (0, N_TRX), only with --with_onoff.
-Policies:
-    always on                 the top level
-    point (STID)              BASELINE: estimate = ensemble mean; no parameter, so ONE point
-    bound (scheduled margin)  OUR METHOD: forecast + additive conformal margin of its predicted-level decile,
-                              calibrated per band as in schedule_conformal.py: eps in the window (default 9-18 h),
-                              eps_out = eps * night_eps / day_eps (2.5 x eps) outside, so the 90 % / 75 % ratio holds
-                              along the sweep; eps above EPS_OUT_MAX * day_eps / night_eps (0.396) would break the
-                              ratio and is dropped. eps = day_eps (0.10) is the adopted point, fixed in advance
-    optimal (oracle)          the best level sequence knowing the true activity (dynamic programming): a lower
-                              bound for any policy with the same levels and assumptions. It minimises
-                              lam * unmet_% + (1 - lam) * energy_% for each lam of --lams: lam only traces the points
-                              of its frontier, it is never used to compare the methods
-Comparison (no weight, nothing chosen on test): STID, our method at the adopted point and our method AT THE ENERGY
-OF STID (metrics interpolated between the two eps of the grid around that energy: "same energy, which QoS?"), each
-with the energy of the optimum at the same unmet traffic (interpolated on its frontier); printed as "adopted point",
-saved in energy_adopted.csv, shown as diamonds in the frontier and in the per-cell figure.
-Choices (rules, none tuned): power shares 0.46 / 0.23 (Golard et al. 2024); capacity of a fully on cell = its peak
-activity on val (--cap_headroom 1.0 x --cap_q 1.0); wake-up = the woken units at full power for --wake_steps 0.1
-steps (one minute, not measured); activity proportional to load, one macro site per cell. --sensitivity repeats the
-comparison changing one assumption at a time: cap_headroom 1.2 / 1.5, wake_steps 0 / 1, n_trx 6 / 24, EARTH p0 130 /
-p_sleep 75, p_sleep 24 (without the optimum, which is the slow part).
-Coverage columns: coverage_% (all), coverage_window_% / coverage_outside_%, cell_cov_p10_% (10th percentile over
-cells), busiest5_cov_% (5 busiest cells). In energy_cell_coverage.csv the per-cell figures are on the window hours
-(target 1 - eps), the *_out_% columns outside it (target 1 - eps_out).
+Run: python src/analysis/energy_eval.py --horizon 1 --sensitivity \
+         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 """
 import argparse
 import copy
@@ -57,16 +29,14 @@ import energy_model as em
 import schedule_conformal as sc
 from conformal_eval import N_BINS
 
-FAMILIES = ("point (STID)", "bound (scheduled margin)")      # baseline (no parameter), our method (swept over eps)
+FAMILIES = ("point (STID)", "bound (scheduled margin)")      # baseline, our method
 COLORS = {FAMILIES[0]: "tab:orange", FAMILIES[1]: "tab:red", "optimal (oracle)": "black"}
-EPS_OUT_MAX = 0.99      # largest eps outside the window; larger eps in the window would break the band ratio
-# one-at-a-time variants of the assumptions: (option, value)
+EPS_OUT_MAX = 0.99      # cap of eps outside the window: larger eps inside would break the 90 / 75 ratio
 SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
                ("wake_steps", 0.0), ("wake_steps", 1.0),
-               ("n_trx", 6), ("n_trx", 24),               # coarser / finer levels, same ratios
-               ("p0, p_sleep", (130.0, 75.0)),            # EARTH values: fixed share 0.58, sleep share 0.33
-               ("p_sleep", 24.0)]                         # sleep share 0.14: survey sleep mode 3 (0.29 x P0), or
-                                                          # Golard without the shared baseband link
+               ("n_trx", 6), ("n_trx", 24),
+               ("p0, p_sleep", (130.0, 75.0)),            # EARTH values
+               ("p_sleep", 24.0)]                         # deeper sleep (survey sleep mode 3)
 
 
 def parse_all(argv=None):
@@ -74,11 +44,9 @@ def parse_all(argv=None):
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     ap.add_argument("--out_dir", default="results/costs/energy")
     ap.add_argument("--levels_partial", type=int, nargs="*", default=None,
-                    help="levels (active units) of the partial scenario (default 1 ... n_trx); n_trx is added if "
-                         "missing. The default never switches the whole cell off (it keeps coverage), so no neighbour absorbs its traffic")
+                    help="active units allowed in the partial scenario (default 1 ... n_trx: the cell is never off)")
     ap.add_argument("--with_onoff", action="store_true",
-                    help="also run the global on/off scenario (levels 0 and n_trx): it needs --sleep_frac, the share of "
-                         "the capacity that an asleep cell still serves (default 0: nothing, the neighbours are not assumed)")
+                    help="also run the whole-cell on/off scenario (levels 0 and n_trx; see --sleep_frac)")
     ap.add_argument("--n_trx", type=int, default=12,
                     help="shutdown units per cell (12 = 3 sectors x 4 carriers / TRX chains of a 4T4R macro site)")
     ap.add_argument("--p_max", type=float, default=20.0, help="W, max RF output power per chain")
@@ -163,11 +131,8 @@ def coverage_stats(truth, est, busiest, day):
 
 
 def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02)):
-    """Coverage of EVERY cell for the plain STID forecast and for our method at each eps of eps_list (eps in the
-    window). The per-cell distribution is computed on the window hours (target of our method 1 - eps); the *_out_%
-    columns repeat the main ones outside the window (target 1 - eps_out). Returns (rows, curves): rows summarise
-    the distribution of the per-cell coverage, curves keep the per-cell coverage in the window of each policy with
-    the activity decile of the cell (deciles of the mean activity on val)."""
+    """Coverage of every cell in the window hours (*_out_%: other hours) for STID and for our method at each eps.
+    Returns (rows for the CSV, curves per activity decile of the cell on val, for the figure)."""
     truth = ev["truth"]
     c = sc.Calib(cal, ev, args)
     pred = ev["pred"]
@@ -242,8 +207,7 @@ def figure_cell_coverage(curves, path, args, eps):
 
 
 def run(cal, ev, args, with_optimum=True):
-    """(policy rows, optimal rows). Each row is a dict with the metrics of energy_model.evaluate; the optimum
-    (one row per lam of --lams) is skipped with with_optimum=False."""
+    """(policy rows, oracle rows, one per lam), each with the metrics of energy_model.evaluate."""
     power = make_power(args)
     full_w = float(power.watts(power.n_trx, 1.0))
     kappa = args.kappa_wh if args.kappa_wh is not None else args.wake_steps * full_w * power.step_h
@@ -275,8 +239,8 @@ def run(cal, ev, args, with_optimum=True):
 
 
 def opt_energy_at(unmet, opt_rows):
-    """Energy % of the optimum at a given unmet %, linear between its frontier points (NaN outside their range or
-    without the optimum). The frontier is convex, so the interpolation is slightly above it: a small overestimate."""
+    """Oracle energy % at a given unmet %, linear between its frontier points (slightly above the convex frontier);
+    NaN outside their range or without the oracle."""
     if not opt_rows:
         return float("nan")
     pts = sorted((r["unmet_%"], r["energy_%"]) for r in opt_rows)
@@ -296,8 +260,8 @@ K_AT_STID = "bound at the energy of STID"
 
 
 def at_energy(rows, energy):
-    """Our method at a given energy %: every metric (and eps) linear between the two eps of the grid around that
-    energy (None if the energy is outside the swept range). Coverage values are therefore approximate."""
+    """Our method at a given energy %: metrics and eps interpolated between the two grid points around it (None
+    outside the grid)."""
     pts = sorted(rows, key=lambda r: r["energy_%"])
     for lo, hi in zip(pts, pts[1:]):
         if lo["energy_%"] <= energy <= hi["energy_%"]:
@@ -309,8 +273,8 @@ def at_energy(rows, energy):
 
 
 def comparison_rows(pol_rows, opt_rows, args):
-    """MAIN COMPARISON, per scenario: STID, our method at the adopted point and our method at the energy of STID
-    (missing if that energy is outside the eps grid), with the energy of the optimum at the same unmet."""
+    """Main comparison per scenario: STID, adopted point, our method at the energy of STID, each with the oracle
+    energy at the same unmet."""
     out = []
     for scen in scenarios(args):
         opts = [r for r in opt_rows if r["scenario"] == scen]
@@ -394,8 +358,7 @@ def figure(pol_rows, opt_rows, args, path):
 
 
 def sensitivity(cal, ev, args):
-    """Rows of energy_sensitivity.csv: the main comparison under the base assumptions and under each one-at-a-time
-    variant (the optimum is not recomputed: it is the slow part)."""
+    """Main comparison for the base and each SENSITIVITY variant (no oracle: it is the slow part)."""
     rows = []
     for name, value in [("base", None)] + SENSITIVITY:
         a = copy.copy(args)
@@ -411,8 +374,7 @@ def sensitivity(cal, ev, args):
 
 
 def print_sensitivity(rows, args):
-    """Per variant: energy and unmet of STID and of the adopted point, and unmet / coverage of our method at the
-    energy of STID."""
+    """Per variant: energy / unmet of STID and of the adopted point; unmet (coverage) at the energy of STID."""
     for scen in scenarios(args):
         print(f"\n=== sensitivity, scenario {scen}: energy % / unmet % (coverage % at the energy of STID) ===")
         print(f"{'variant':20s} {'STID':>16s} {'adopted margin':>16s} {'at STID energy':>22s}")

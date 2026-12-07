@@ -1,18 +1,19 @@
 """
-Builds datasets/MILAN_val (or MILAN_train): same as MILAN, but the chosen split is
-exposed as 'test', so the EXISTING checkpoints can be evaluated on it.
-train_* files are linked unchanged, so the z-score statistics stay identical.
-No data is duplicated (symlinks; falls back to copies if symlinks are not allowed).
+Creates a view of datasets/MILAN in which the val (or train) split is exposed as 'test', so the trained checkpoints can
+predict it with the same normalisation (the train files are linked unchanged). The val predictions calibrate the
+conformal margins.
 
-Usage:
-    python src/data/make_split_view.py --split val
-    python src/data/make_split_view.py --split train
+Results: datasets/MILAN_<split>/ (symlinks, or copies where symlinks are not allowed, and meta.json).
+
+Run: python src/data/make_split_view.py --split val
 """
 import argparse
 import json
 import os
 import shutil
 from pathlib import Path
+
+import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", default="datasets/MILAN")
@@ -44,7 +45,6 @@ meta["name"] = dst.name
 with open(dst / "meta.json", "w") as f:
     json.dump(meta, f, indent=2)
 
-import numpy as np
 n = np.load(dst / "test_data.npy", mmap_mode="r").shape[0]
 print(f"created {dst}")
 print(f"'test' of this view = original {args.split} split: {n} steps = {n / 144:.1f} days")

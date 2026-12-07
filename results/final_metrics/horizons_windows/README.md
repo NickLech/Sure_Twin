@@ -1,37 +1,34 @@
-# Choice of horizon and window: horizon 10 min, window 9-18 h
+# Choice of horizon and window: 10 min, 9-18 h
 
-**Chosen configuration: horizon 10 min, window 9-18 h** (90% coverage in the window, 75% outside), approach *scheduled, calibrated per period*. No weight between unmet traffic and over-provisioning is used to make the choice.
+**Adopted:** horizon 10 min, 90% coverage in 9-18 h and 75% outside, with margins calibrated per period and per level decile. No weight between unmet traffic and over-provisioning is used to make the choice.
 
-Figures: one per combination, `schedule_final_metrics_h<min>_w<start>-<end>.png` (for example [`schedule_final_metrics_h10_w9-18.png`](schedule_final_metrics_h10_w9-18.png)). Each compares STID, the scheduled bound and the margin fixed at 90% / 75% on three panels: the 50 / 50 average of unmet and over-provisioning, unmet only, over-provisioning only, for all hours, window hours and other hours.
+## Rule
 
-## Metrics
+A candidate replaces the reference only if it has **lower unmet and lower over-provisioning** (all hours). Both metrics are % of the true activity.
 
-Percentages of the true activity of the period (activity units, not energy):
-- **unmet** = sum(max(true - bound, 0)) / sum(true): activity not covered (lower = safer);
-- **over-provisioning** = sum(max(bound - true, 0)) / sum(true): capacity reserved but unused (lower = less waste).
-
-## Test set, scheduled bound, all hours
+## Test set (scheduled bound, all hours)
 
 | Horizon | Window | Unmet (%) | Over-provisioning (%) |
 |---|---|---|---|
 | **10 min** | 8-21 | 1.56 | 14.64 |
 | **10 min** | **9-18** | **1.84** | **12.84** |
 | **10 min** | 9-19 | 1.77 | 13.32 |
-| 20 min | 8-21 | 1.69 | 15.84 |
-| 20 min | 9-18 | 1.98 | 13.93 |
-| 20 min | 9-19 | 1.91 | 14.43 |
-| 30 min | 8-21 | 1.73 | 16.44 |
-| 30 min | 9-18 | 2.04 | 14.47 |
-| 30 min | 9-19 | 1.96 | 14.98 |
+| 20 min | 8-21 / 9-18 / 9-19 | 1.69 / 1.98 / 1.91 | 15.84 / 13.93 / 14.43 |
+| 30 min | 8-21 / 9-18 / 9-19 | 1.73 / 2.04 / 1.96 | 16.44 / 14.47 / 14.98 |
 
-- **Horizon.** For every window, 10 min has both less unmet and less over-provisioning than 20 and 30 min: it is better whatever the weight between the two.
-- **Window.** A wider window covers more hours at 90%, so it has less unmet and more over-provisioning (8-21: 1.56 / 14.64; 9-18: 1.84 / 12.84). No window is better on both metrics: the choice is a trade-off that only a weight could settle, i.e. a policy choice on which hours need the higher coverage. 9-18 is the reference and is kept.
+- **Horizon:** 10 min is better on both metrics for every window, so it is better under any weight.
+- **Window:** a wider window gives less unmet and more over-provisioning. No window dominates the others, so the window is a policy choice; 9-18 h is kept.
 
-## Confirmation on val only (clean selection)
+Evidence: `schedule_final_metrics_h<min>_w<start>-<end>.png` in this folder, one figure per combination. Each compares STID, the scheduled bound and the margins fixed at 90% and at 75%, for all hours, window hours and other hours (for example [schedule_final_metrics_h10_w9-18.png](schedule_final_metrics_h10_w9-18.png)).
 
-The table above was computed on the test set. `src/analysis/schedule_select_val.py` repeats the comparison on the **val split only**, in a blocked cross-validation (the test set is never loaded): the val windows are cut into 3 contiguous blocks; in each fold one block is the selection set and the margins are calibrated on the other two, leaving out the windows within 24 h of it. Rule fixed beforehand: a candidate replaces 10 min / 9-18 h only if it has lower unmet **and** lower over-provisioning (all hours) in every fold. Figure: [`../selection_val/selection_val.png`](../selection_val/selection_val.png).
+## Confirmation on val only
 
-Scheduled bound, all hours, mean over the 3 folds:
+[schedule_select_val.py](../../../src/analysis/schedule_select_val.py) repeats the choice without loading the test set:
+- the val windows are cut into 3 contiguous blocks;
+- in each fold, the margins are calibrated on the other two blocks, leaving a 24 h gap;
+- the same rule is applied.
+
+Mean over the folds:
 
 | Horizon | Window | Unmet (%) | Over-provisioning (%) |
 |---|---|---|---|
@@ -41,11 +38,16 @@ Scheduled bound, all hours, mean over the 3 folds:
 | 20 min | 9-18 | 2.76 | 13.42 |
 | 30 min | 9-18 | 2.86 | 13.86 |
 
-Result: **10 min and 9-18 h are confirmed** without the test set. 10 min has lower unmet and lower over-provisioning than 20 and 30 min in every fold; between windows there is the same trade-off as on the test (wider window: less unmet, more over-provisioning), so the reference window is kept.
+The result is the same: 10 min wins in every fold, and the windows show the same trade-off.
 
-## Limitations
+![Horizon and window chosen on val only: mean over folds, whisker = fold range](../selection_val/selection_val.png)
 
-- The window is a policy choice, not a result: the data only show the trade-off it controls.
-- The "window" and "other hours" figures are computed on different hours for each window, so only the "all hours" numbers compare windows like-for-like.
-- The 50 / 50 average in the figures is itself a weight (equal cost of unmet and wasted capacity); with it the plain STID forecast, which aims at the centre of the distribution, looks best. The bound is designed for the case where unmet traffic costs more than wasted capacity; read unmet and over-provisioning separately.
-- Costs are percentages of the activity index (arbitrary units), not energy: energy is in `results/costs/energy/`.
+*How to read it:*
+- *Within each window colour, the bars rise from 10 to 30 min in both the unmet and the over-provisioning panels.*
+- *Within 10 min, blue (8-21 h) has the least unmet and the most over-provisioning: this is the window trade-off.*
+
+## How to read the figures
+
+- **"Window" and "other hours" panels** cover different hours for each window. Only the "all hours" numbers compare windows like-for-like.
+- **The 50/50 panel** is itself a weight (equal cost for unmet and for waste). Under it the STID forecast looks best, because it aims at the centre of the distribution. The bound is designed for the case where unmet traffic costs more than waste, so read the unmet and over-provisioning panels separately.
+- **These are activity percentages, not energy.** For energy, see section 6 of [RESULTS_ANALYSIS.md](../../RESULTS_ANALYSIS.md).

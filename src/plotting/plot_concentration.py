@@ -1,18 +1,11 @@
 """
-Activity concentration across cells: how many cells carry most of the activity?
+Measures how concentrated the activity is across cells (cumulative share of activity against share of cells, busiest
+first), to show that a few cells carry most of the traffic.
 
-Cells are sorted by mean activity (descending); the plot shows the cumulative
-share of activity against the cumulative share of cells (Pareto / Lorenz-like
-curve). Prints the number of cells needed to reach 50/80/90% of the activity,
-the mean-activity level of the last cell in that group, the Gini coefficient
-and the point where the slope of the curve is 1 (cell activity = mean activity
-per cell), a data-driven threshold between "busy" and "quiet" cells.
+Results: cells needed for 50 / 80 / 90 % of the activity, Gini coefficient and the cells above the mean activity
+(printed); results/figures/data/concentration.png (not kept in the repository).
 
-Usage:
-    python src/plotting/plot_concentration.py
-    python src/plotting/plot_concentration.py --splits train val test
-    python src/plotting/plot_concentration.py --exclude 858 808
-    python src/plotting/plot_concentration.py --out results/figures/data/concentration.png
+Run: python src/plotting/plot_concentration.py [--splits train val test] [--exclude 858 808]
 """
 
 import argparse
@@ -25,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))  # analyse_result.py
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
 from analyse_result import kept_columns, load_series
 
 
@@ -76,8 +69,7 @@ def main():
     G = gini(m)
     print(f"Gini = {G:.3f}")
 
-    # slope = 1: slope of the curve at cell k is m_k / mean(m), so slope = 1
-    # where a cell's activity equals the mean activity per cell
+    # the slope of the curve at cell k is m_k / mean(m): slope 1 where the cell has the mean activity
     mu = m.mean()
     k_star = int(np.sum(ms > mu))
     x_s, y_s = k_star / n, cum[k_star - 1]

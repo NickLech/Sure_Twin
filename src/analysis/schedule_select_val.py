@@ -1,24 +1,15 @@
 """
-What and why: chooses the forecast horizon and the high-coverage window using the VAL split only (blocked
-cross-validation, the test set is never loaded) and without any weight between unmet traffic and over-provisioning,
-because comparing them on the test set, as schedule_final_metrics.py does, would make the test numbers slightly
-optimistic, and a weight would decide the result in advance.
+Chooses horizon and high-coverage window on the val split only (the test set is never loaded), so that the test
+numbers are not biased by the choice. Blocked cross-validation: --n_folds contiguous blocks; each block is scored with
+margins calibrated on the others, minus --gap_steps (24 h) around it. A candidate replaces the reference (10 min,
+9-18 h) only if it has lower unmet AND lower over-provisioning (scheduled bound, all hours) in every fold, so no
+weight between the two is needed.
 
-Results: results/final_metrics/selection_val/selection_val.png (for the scheduled bound, all hours: average of unmet
-and over-provisioning (50 / 50), unmet only and over-provisioning only, by horizon and window, mean over the folds
-with the fold range) and a printed table with the selected combination and the reason; lower bars are better.
+Results: table per combination and the selected one with the reason (printed);
+results/final_metrics/selection_val/selection_val.png (mean over folds, whisker = fold range). RESULTS_ANALYSIS.md
+section 5.
 
-Run (from the repository root, on the cluster where MILAN_val links to the data):
-    python src/analysis/schedule_select_val.py \
-        --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-
-Method: the val windows are cut into --n_folds contiguous blocks; in fold k block k is the selection set and the
-margins are calibrated on the other blocks, minus the windows within --gap_steps (24 h) of it, so that calibration
-and selection share no neighbouring windows. Each (horizon, window) is scored by the unmet % and over-provisioning %
-of the scheduled bound over all hours (comparable across windows, unlike a per-band score).
-Rule, fixed before looking at the results: a candidate replaces the reference (--ref_horizon, --ref_window) only if
-it has LOWER unmet AND LOWER over-provisioning in EVERY fold, i.e. it is better whatever the weight between the
-two; first the horizon at the reference window, then the window at the selected horizon.
+Run: python src/analysis/schedule_select_val.py --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 """
 import argparse
 import os
@@ -79,8 +70,8 @@ def dominates(a, b):
 
 
 def choose(M, ref):
-    """M[(h, window)][metric] = list per fold. Two stages, each keeping the reference unless a candidate dominates it
-    (and, among several, dominates the others too). Returns (selected, reason)."""
+    """M[(h, window)][metric] = list per fold. First the horizon at the reference window, then the window at the
+    selected horizon; the reference is kept unless a candidate dominates it. Returns (selected, reason)."""
     def pick(cands, current, what):
         winners = [c for c in cands if c != current and dominates(M[c], M[current])]
         best = [c for c in winners if all(dominates(M[c], M[o]) for o in winners if o != c)]
@@ -102,7 +93,7 @@ def label(c):
 
 
 def print_table(M, ref):
-    print(f"\nScheduled bound, all hours, on the selection blocks of the val split (mean +- std over folds)")
+    print("\nScheduled bound, all hours, on the selection blocks of the val split (mean +- std over folds)")
     print(f"{'combination':18s} | " + " | ".join(f"{m.replace('_%', ''):>16s}" for m in METRICS)
           + " | unmet / overprov per fold")
     for c, v in M.items():
@@ -161,10 +152,9 @@ def main():
         raise SystemExit("the reference (--ref_horizon, --ref_window) must be one of the tested combinations")
     os.makedirs(args.out_dir, exist_ok=True)
 
-    # the val split takes the place of the evaluation split: the test set is never read
-    args.data, args.ckpts = args.val_data, args.val_ckpts
+    args.data, args.ckpts = args.val_data, args.val_ckpts   # the test set is never read
 
-    M = {c: {m: [] for m in METRICS} for c in combos}     # metrics of the scheduled bound, all hours, per fold
+    M = {c: {m: [] for m in METRICS} for c in combos}     # scheduled bound, all hours, one value per fold
     for h in args.horizons:
         args.horizon = h
         val = load_split(args.val_data, args.val_ckpts, args, "val")

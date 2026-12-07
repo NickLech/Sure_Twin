@@ -1,23 +1,14 @@
 """
-What and why: compares, on the test set, the plain STID forecast, our scheduled bound and the conformal bound fixed
-at 90 % or 75 % all day, for every forecast horizon x high-coverage window, by how much activity each leaves
-unserved (unmet %) and how much capacity it reserves without using it (over-provisioning %), to see which horizon
-and window work best and what the schedule gains over a single coverage level.
+Compares on the test set the plain STID forecast, the scheduled bound and the margins fixed at 90 % / 75 % all day, for
+each horizon x high-coverage window, by unmet % = sum(max(truth - est, 0)) / sum(truth) and over-provisioning % =
+sum(max(est - truth, 0)) / sum(truth), to show what the schedule gains over a single coverage level.
 
-Results: one figure per combination in results/final_metrics/horizons_windows/,
-schedule_final_metrics_h<min>_w<start>-<end>.png, with three panels (average of unmet and over-provisioning with
-equal weights, unmet only, over-provisioning only), each split into all hours / window hours / other hours, plus a
-printed table; lower bars are better.
+Results: one table per combination (printed) and results/final_metrics/horizons_windows/
+schedule_final_metrics_h<min>_w<start>-<end>.png (50/50 average, unmet, over-provisioning; all hours / window / other
+hours). RESULTS_ANALYSIS.md section 5.
 
-Run (from the repository root; data/checkpoint options as in schedule_conformal.py):
-    python src/analysis/schedule_final_metrics.py \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-    python src/analysis/schedule_final_metrics.py --horizons 1 --windows 9-18 CAL    # a single combination
-
-Metrics, in percent of the total true activity of the period (original units):
-    unmet_%     = sum(max(truth - est, 0)) / sum(truth)
-    overprov_%  = sum(max(est - truth, 0)) / sum(truth)
-    average_%   = (unmet_% + overprov_%) / 2
+Run: python src/analysis/schedule_final_metrics.py [--horizons 1 2 3] [--windows 8-21 9-18 9-19] \
+         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 """
 import argparse
 import os
@@ -60,8 +51,7 @@ def parse_all():
 
 
 def evaluate(estimates, ev, c):
-    """{approach: {period: {"unmet_%", "overprov_%", "average_%", "share"}}}; share = fraction of the true activity
-    in the period (used by schedule_select_val.py)."""
+    """{approach: {period: {"unmet_%", "overprov_%", "average_%"}}}, in % of the true activity of the period."""
     day = c.day_e[:, 0]
     masks = {"all hours": np.ones_like(day), "window": day, "other hours": ~day}
     truth = ev["truth"]
@@ -73,8 +63,7 @@ def evaluate(estimates, ev, c):
         for p, m in masks.items():
             u = float(100 * np.maximum(-d[m], 0).sum() / total[p])
             o = float(100 * np.maximum(d[m], 0).sum() / total[p])
-            out[n][p] = {"unmet_%": u, "overprov_%": o, "average_%": (u + o) / 2,
-                         "share": float(total[p] / total["all hours"])}
+            out[n][p] = {"unmet_%": u, "overprov_%": o, "average_%": (u + o) / 2}
     return out
 
 
@@ -102,8 +91,7 @@ def print_table(res, window):
 
 
 def figure(res, args, path):
-    """Three panels (average, unmet, over-provisioning); in each, one group of bars per period and one bar per
-    approach, with its value."""
+    """Three panels (average, unmet, over-provisioning), one group of bars per period, one bar per approach."""
     names = list(res)
     colors = ["#f47230", "#257de0", "#00b894", "#f2a600"]       # STID, proposal, fixed 90 %, fixed 75 %
     xt = [f"{args.day_start:g}-{args.day_end:g} h" if p == "window" else p for p in PERIODS]
@@ -145,7 +133,7 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     for h in args.horizons:
         args.horizon = h
-        cal, ev = sc.load_cal_ev(args)     # model outputs loaded once per horizon
+        cal, ev = sc.load_cal_ev(args)
         for start, end in args.windows:
             args.day_start, args.day_end = start, end
             window = f"{start:g}-{end:g}"
