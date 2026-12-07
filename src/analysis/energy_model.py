@@ -15,8 +15,7 @@ Power (EARTH linear form, Auer et al. D2.3 eq. 4-3; eq. 3 of Lopez-Perez et al.,
                    -> 174 W per unit at full load, 2.1 kW per site (Golard et al. 2024, 3-sector 4T4R LTE site)
 Only two ratios matter: the fixed share P0 / (P0 + dp P_max) = 0.46 and the sleep share P_sleep / (P0 + dp P_max)
 = 0.23, computed from Golard et al. 2024 (eq. 4-12, Table II; 0.14 without the baseband link). EARTH (P0 130 W,
-P_sleep 75 W: 0.58 / 0.33) is a sensitivity variant; Power.ideal() (P0 = P_sleep = 0) is the limit case in which
-sleeping brings nothing beyond following the load. Not a massive MIMO model (64 antennas need eq. 5-8 of the survey).
+P_sleep 75 W: 0.58 / 0.33) is a sensitivity variant. Not a massive MIMO model (64 antennas need eq. 5-8 of the survey).
 
 Levels: level k = number of active units (0 = whole cell asleep, only with energy_eval.py --with_onoff).
     power  = k * (P0 + dp * P_max * rho_k) + (N_TRX - k) * P_sleep,   rho_k = min(1, y / cap_k)
@@ -48,18 +47,12 @@ class Power:
         """Supply power [W] with k active chains at load rho (0 chains: all asleep). rho may be an array."""
         return k * (self.p0 + self.dp * self.p_max * rho) + (self.n_trx - k) * self.p_sleep
 
-    @classmethod
-    def ideal(cls, **kw):
-        """Power proportional to the load from the origin (no fixed part, nothing drawn when asleep)."""
-        return cls(p0=0.0, p_sleep=0.0, **kw)
-
 
 def describe(power, kappa_wh):
     """One-line sanity summary of a power model: full load, no load, asleep, and kappa as minutes of full power."""
     full, idle, sleep = (float(power.watts(power.n_trx, 1.0)), float(power.watts(power.n_trx, 0.0)),
                          float(power.watts(0, 0.0)))
-    kind = "ideal" if power.p0 == 0 and power.p_sleep == 0 else "realistic"
-    return (f"{kind} power model: cell at full load {full:.0f} W, at no load {idle:.0f} W ({100 * idle / full:.0f}%), "
+    return (f"power model: cell at full load {full:.0f} W, at no load {idle:.0f} W ({100 * idle / full:.0f}%), "
             f"asleep {sleep:.0f} W ({100 * sleep / full:.0f}%); kappa {kappa_wh:g} Wh = {60 * kappa_wh / full:.1f} min "
             f"of full power")
 

@@ -4,7 +4,7 @@ plain STID forecast (baseline), our scheduled conformal bound (swept over eps, a
 and the optimum that knows the true activity, to measure how much energy each saves and how much traffic it leaves
 unserved.
 
-Results: results/costs/energy/ (results/costs/energy_ideal/ with --power_model ideal) - energy_policies.csv,
+Results: results/costs/energy/ - energy_policies.csv,
 energy_optimal.csv, energy_adopted.csv (main comparison), energy_frontier_h<min>.png (unmet vs energy),
 energy_cell_coverage.csv / _h<min>.png (per-cell coverage by activity decile), energy_sensitivity.csv (--sensitivity:
 the main comparison under each variant of the power model); they show where STID and our method lie against the
@@ -72,11 +72,7 @@ SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
 def parse_all(argv=None):
     """Own options + every option of schedule_conformal.py."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--out_dir", default=None,
-                    help="default results/costs/energy (earth) or results/costs/energy_ideal (ideal)")
-    ap.add_argument("--power_model", choices=["earth", "ideal"], default="earth",
-                    help="earth: step + segment (EARTH form, Golard et al. 2024 ratios, realistic); ideal: power proportional to the load from "
-                         "the origin (P0 = 0, P_sleep = 0). --n_trx, --p_max, --p0, --dp, --p_sleep set the values")
+    ap.add_argument("--out_dir", default="results/costs/energy")
     ap.add_argument("--levels_partial", type=int, nargs="*", default=None,
                     help="levels (active units) of the partial scenario (default 1 ... n_trx); n_trx is added if "
                          "missing. The default never switches the whole cell off (it keeps coverage), so no neighbour absorbs its traffic")
@@ -120,14 +116,10 @@ def parse_all(argv=None):
         print(f"[eps_grid] dropped {dropped}: above {eps_max:.3f} the eps outside the window would pass "
               f"{EPS_OUT_MAX} and the {1 - args.day_eps:.0%} / {1 - args.night_eps:.0%} ratio would be lost")
     args.eps_grid = sorted({e for e in args.eps_grid if e <= eps_max + 1e-12} | {args.day_eps}, reverse=True)
-    if args.out_dir is None:
-        args.out_dir = "results/costs/energy" if args.power_model == "earth" else "results/costs/energy_ideal"
     return args
 
 
 def make_power(args):
-    if args.power_model == "ideal":
-        return em.Power.ideal(n_trx=args.n_trx, p_max=args.p_max, dp=args.dp)
     return em.Power(args.n_trx, args.p_max, args.p0, args.dp, args.p_sleep)
 
 
