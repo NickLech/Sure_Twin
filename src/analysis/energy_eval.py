@@ -320,8 +320,10 @@ def figure(pol_rows, opt_rows, args, path):
                 label="optimal (oracle), one point per lam")
         on = next(r for r in pol_rows if r["scenario"] == scen and r["family"] == "always on")
         ax.plot([on["unmet_%"]], [on["energy_%"]], "*", color="tab:blue", ms=14, label="always on")
-        ax.set(title=f"{scen}: levels {scenarios(args)[scen]}", xlabel="unmet traffic [% of total activity]",
-               ylabel="energy [% of always on, switching included]")
+        levels = scenarios(args)[scen]
+        levels_label = f"[{min(levels)} - {max(levels)}]" if len(levels) > 2 else str(levels)
+        ax.set(title=f"{scen}: levels {levels_label}", xlabel="unmet traffic [% of total activity]",
+            ylabel="energy [% of always on, switching included]")
         ax.grid(alpha=0.3)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=2, fontsize=9, frameon=False)
