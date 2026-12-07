@@ -5,7 +5,8 @@ Instead of fixing the weight lam of J, fix the largest acceptable unmet traffic 
 each policy family, the lowest energy (% of always on) among the swept parameters that respect it. The optimum
 comes only from the lam grid of energy_optimal.csv, so its energy is an upper bound on the true constrained
 optimum. As in energy_eval.py the parameter is chosen with hindsight on the test set (a best case). For the
-scheduled margin the parameter is eps inside the window (eps outside = column eps_out of energy_policies.csv).
+scheduled margin the parameter is eps inside the window (eps outside = column eps_out of energy_policies.csv); the
+plain STID forecast has no parameter, so it is either within the limit or n/a.
 
     python src/analysis/energy_budget.py [--dir results/costs/energy] [--budgets 0.02 0.05 0.1 0.15 0.2 0.3 0.5 1]
 
@@ -15,7 +16,7 @@ import argparse
 import csv
 import os
 
-FAMILIES = ("point / target", "bound (scheduled margin)")   # as in energy_eval.py
+FAMILIES = ("point (STID)", "bound (scheduled margin)")   # baseline and our method, as in energy_eval.py
 
 
 def main():

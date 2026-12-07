@@ -12,9 +12,10 @@ proportional to the load from the origin (--power_model ideal).
 Policies (causal, per cell; estimate = what the policy believes the activity of the next step will be). They
 are listed in order of "progression": each one adds something to the previous.
     always on                  the highest level
-    point / target             estimate = STID forecast / tau: the cheapest level whose capacity covers it
-                               (tau < 1 = utilisation target: the plain operator rule, no calibration, no guarantee)
-    bound (scheduled margin)   estimate = forecast + ADDITIVE conformal margin of its predicted-level decile, with the
+    point (STID)               BASELINE: estimate = the plain STID forecast (ensemble mean), the cheapest level whose
+                               capacity covers it. No parameter, no calibration, no time bands: what the forecaster
+                               alone gives
+    bound (scheduled margin)   OUR METHOD: estimate = forecast + ADDITIVE conformal margin of its predicted-level decile, with the
                                time-of-day schedule of schedule_conformal.py (the adopted method): margins calibrated
                                separately inside the window --day_start-- --day_end (default 9-18 h) at eps and
                                outside it at eps_out = eps * night_eps / day_eps (default ratio 0.25 / 0.10 = 2.5,
@@ -25,9 +26,17 @@ are listed in order of "progression": each one adds something to the previous.
     optimal (oracle)           the best level sequence knowing the true activity, by dynamic programming:
                                a lower bound on the cost of ANY policy with the same levels and assumptions
 
-Cost: J = lam * unmet_% + (1 - lam) * energy_% (see energy_model.py). The parameters tau and eps are swept and
-the best of each family at each lam is reported WITH HINDSIGHT on the test set (a best case for the policies,
-not a selection procedure). Besides J, the summary gives the share of the achievable saving that a policy
+HOW THE TWO ARE COMPARED. The baseline has no parameter, so it is ONE point; our method is swept over eps (eps in the
+window, eps_out outside) and its adopted point is eps = day_eps (90 % / 75 %), fixed in advance (schedule_conformal.py)
+and NOT chosen on the test set. The window / outside targets (target_% / target_out_% in energy_cell_coverage.csv,
+the dotted line of its figure) are declared only by our method.
+  - main comparison: STID against our method at the adopted point, printed as "adopted point" (energy, unmet,
+    coverage overall / per band, per cell and per activity decile);
+  - frontier (energy_frontier_h<min>.png): the STID point, our method along the eps grid with the adopted point
+    highlighted, and the optimum;
+  - per lam (summary table): the best eps of our method for J, chosen WITH HINDSIGHT on the test set (a best case),
+    against STID (no choice) and the optimum.
+Cost: J = lam * unmet_% + (1 - lam) * energy_% (see energy_model.py). Besides J, the summary gives the share of the achievable saving that a policy
 obtains: (100 - energy_%) / (100 - energy_% of the optimum), which is easier to read than the gap in J.
 
 Coverage columns of every policy (in energy_policies.csv): coverage_% over all values, coverage_window_% and
@@ -57,8 +66,8 @@ Saved in --out_dir (default results/costs/energy for earth, results/costs/energy
     energy_optimal.csv           the optimum for each lam
     energy_frontier_h<min>.png   unmet % vs energy %, one panel per scenario
     energy_cell_coverage.csv     coverage of EVERY cell (distribution and by activity decile of the cell) for the
-                                 scheduled margin (eps 0.1, 0.05, 0.02 in the window) and the utilisation target
-                                 (tau 1.0, 0.8, 0.6). The per-cell distribution is computed on the WINDOW hours, where
+                                 plain STID forecast and for the scheduled margin (eps 0.1, 0.05, 0.02 in the
+                                 window). The per-cell distribution is computed on the WINDOW hours, where
                                  the target is 1 - eps; the *_out_% columns give the same outside the window
                                  (target 1 - eps_out)
     energy_cell_coverage_h<min>.png   per-cell coverage in the window by activity decile (adopted eps = day_eps)
@@ -84,8 +93,8 @@ import energy_model as em
 import schedule_conformal as sc
 from conformal_eval import N_BINS
 
-FAMILIES = ("point / target", "bound (scheduled margin)")
-COLORS = {"point / target": "tab:orange", "bound (scheduled margin)": "tab:red", "optimal (oracle)": "black"}
+FAMILIES = ("point (STID)", "bound (scheduled margin)")      # baseline (no parameter), our method (swept over eps)
+COLORS = {FAMILIES[0]: "tab:orange", FAMILIES[1]: "tab:red", "optimal (oracle)": "black"}
 EPS_OUT_MAX = 0.99      # cap of the eps outside the window (eps_out = eps * night_eps / day_eps)
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
@@ -134,9 +143,6 @@ def parse_all(argv=None):
                     default=[0.99, 0.95,0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005],
                     help="violation rates of the conformal margins (0.5 = median; the first run stopped at 0.5 and 0.01, "
                          "where the best value of several rows was)")
-    ap.add_argument("--tau_grid", type=float, nargs="*",
-                    default=[1.5, 1.3, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2],
-                    help="utilisation targets; tau > 1 accepts a capacity below the forecast (the first run stopped at 1.0)")
     ap.add_argument("--lams", type=float, nargs="*", default=[0.5, 0.8, 0.9, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995, 0.999],
                     help="weight of unmet in J (energy % is about 100 times larger than unmet %: lam must be high)")
     ap.add_argument("--sensitivity", action="store_true",
@@ -148,6 +154,7 @@ def parse_all(argv=None):
     vars(args).update(vars(own))
     if not (0 < args.day_eps < 1 and 0 < args.night_eps < 1):
         raise SystemExit("--day_eps and --night_eps must be in (0, 1)")
+    args.eps_grid = sorted(set(args.eps_grid) | {args.day_eps}, reverse=True)     # the adopted point is always run
     if args.out_dir is None:
         args.out_dir = "results/costs/energy" if args.power_model == "earth" else "results/costs/energy_ideal"
     return args
@@ -179,11 +186,11 @@ def scheduled_bound(c, pred, eps, args):
 
 
 def policy_estimates(cal, ev, args):
-    """(family, parameter, eps outside the window or "", estimate [windows, cells]) of every swept policy."""
+    """(family, eps, eps outside the window, estimate [windows, cells]): the plain STID forecast once (no parameter),
+    then our method (scheduled margin) for every eps of the grid."""
     c = sc.Calib(cal, ev, args)
     pred = ev["pred"]
-    for tau in args.tau_grid:
-        yield FAMILIES[0], tau, "", pred / tau
+    yield FAMILIES[0], "", "", pred
     for eps in args.eps_grid:
         yield FAMILIES[1], eps, eps_outside(eps, args), scheduled_bound(c, pred, eps, args)
 
@@ -198,9 +205,9 @@ def coverage_stats(truth, est, busiest, day):
             "busiest5_cov_%": 100 * float(per_cell[busiest].mean())}
 
 
-def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02), tau_list=(1.0, 0.8, 0.6)):
-    """Coverage of EVERY cell for the scheduled margin (eps_list = eps in the window) and for the utilisation
-    target (tau_list). The per-cell distribution is computed on the window hours (target 1 - eps); the *_out_%
+def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02)):
+    """Coverage of EVERY cell for the plain STID forecast and for our method at each eps of eps_list (eps in the
+    window). The per-cell distribution is computed on the window hours (target of our method 1 - eps); the *_out_%
     columns repeat the main ones outside the window (target 1 - eps_out). Returns (rows, curves): rows summarise
     the distribution of the per-cell coverage, curves keep the per-cell coverage in the window of each policy with
     the activity decile of the cell (deciles of the mean activity on val)."""
@@ -210,14 +217,14 @@ def cell_coverage_rows(cal, ev, args, eps_list=(0.1, 0.05, 0.02), tau_list=(1.0,
     day = c.day_e[:, 0]
     cell_mean = cal["truth"].mean(0)
     decile = np.searchsorted(np.quantile(cell_mean, np.linspace(0, 1, N_BINS + 1)[1:-1]), cell_mean, side="right")
-    cases = [(FAMILIES[1], eps, scheduled_bound(c, pred, eps, args), 1 - eps, 1 - eps_outside(eps, args))
-             for eps in eps_list]
-    cases += [(FAMILIES[0], tau, pred / tau, None, None) for tau in tau_list]
+    cases = [(FAMILIES[0], "", pred)] + [(FAMILIES[1], eps, scheduled_bound(c, pred, eps, args)) for eps in eps_list]
     rows, curves = [], []
-    for fam, param, est, target, target_out in cases:
+    for fam, param, est in cases:
+        target, target_out = (None, None) if param == "" else (1 - param, 1 - eps_outside(param, args))
         ok = truth <= est
         cov, cov_out = ok[day].mean(axis=0), ok[~day].mean(axis=0)     # coverage of each cell in / outside window
-        row = {"family": fam, "param": param, "target_%": "" if target is None else 100 * target,
+        row = {"family": fam, "param": param, "coverage_all_%": 100 * float(ok.mean()),
+               "target_%": "" if target is None else 100 * target,
                "target_out_%": "" if target_out is None else 100 * target_out,
                "coverage_%": 100 * float(ok[day].mean()), "coverage_out_%": 100 * float(ok[~day].mean()),
                "cells": cov.size, "cell_cov_min_%": 100 * float(cov.min()),
@@ -246,10 +253,11 @@ def print_cell_coverage(rows):
           f"{'cells<-5pt':>11s} {'dec 0':>6s} {'dec 5':>6s} {'dec 9':>6s} {'out tgt':>8s} {'out all':>8s} "
           f"{'out p10':>8s}")
     for r in rows:
-        tgt = "" if r["target_%"] == "" else f"{r['target_%']:.0f}%"
-        below = "" if r["target_%"] == "" else f"{r['cells_5pt_below_target_%']:.1f}%"
-        tgt_out = "" if r["target_out_%"] == "" else f"{r['target_out_%']:.0f}%"
-        print(f"{r['family']:25s} {r['param']:>6g} {tgt:>7s} {r['coverage_%']:5.1f}% {r['cell_cov_min_%']:5.1f}% "
+        base = r["target_%"] == ""
+        tgt = "" if base else f"{r['target_%']:.0f}%"
+        below = "" if base else f"{r['cells_5pt_below_target_%']:.1f}%"
+        tgt_out = "" if base else f"{r['target_out_%']:.0f}%"
+        print(f"{r['family']:25s} {str(r['param']):>6s} {tgt:>7s} {r['coverage_%']:5.1f}% {r['cell_cov_min_%']:5.1f}% "
               f"{r['cell_cov_p1_%']:5.1f}% {r['cell_cov_p10_%']:5.1f}% {below:>11s} "
               f"{r['decile0_mean_cov_%']:5.1f}% {r['decile5_mean_cov_%']:5.1f}% {r['decile9_mean_cov_%']:5.1f}% "
               f"{tgt_out:>8s} {r['coverage_out_%']:7.1f}% {r['cell_cov_p10_out_%']:7.1f}%")
@@ -259,14 +267,11 @@ def figure_cell_coverage(curves, path, args, eps):
     """Mean per-cell coverage in the window (band: 10th-90th percentile over the cells of the decile) by decile."""
     fig, ax = plt.subplots(figsize=(8, 5))
     xs = np.arange(N_BINS)
-    shown = [c for c in curves if c["target"] is not None and abs(c["param"] - eps) < 1e-9]
-    shown += [c for c in curves if c["target"] is None and c["param"] == 0.8]
-    colors = {FAMILIES[0]: COLORS[FAMILIES[0]], FAMILIES[1]: COLORS[FAMILIES[1]]}
-    for c in shown:
-        label = f"{c['family']} ({'tau' if c['target'] is None else 'eps'} = {c['param']:g})"
-        ax.plot(xs, c["mean"], "o-", color=colors[c["family"]], label=label)
-        ax.fill_between(xs, c["p10"], c["p90"], color=colors[c["family"]], alpha=0.12)
-    ax.axhline(100 * (1 - eps), color="black", ls=":", label=f"target {100 * (1 - eps):.0f}%")
+    for c in (c for c in curves if c["param"] == "" or abs(c["param"] - eps) < 1e-9):
+        label = c["family"] if c["param"] == "" else f"{c['family']} (eps = {c['param']:g})"
+        ax.plot(xs, c["mean"], "o-", color=COLORS[c["family"]], label=label)
+        ax.fill_between(xs, c["p10"], c["p90"], color=COLORS[c["family"]], alpha=0.12)
+    ax.axhline(100 * (1 - eps), color="black", ls=":", label=f"target of the margin {100 * (1 - eps):.0f}%")
     ax.set(xlabel="activity decile of the cell (0 = quietest, 9 = busiest)",
            ylabel=f"coverage of the cell, {args.day_start:g}-{args.day_end:g} h [%]",
            title="Per-cell coverage in the window by cell activity (line: mean, band: 10th-90th percentile)")
@@ -349,17 +354,25 @@ def print_summary(pol_rows, opt_rows, args):
             print()
 
 
-def print_coverage(pol_rows, args):
-    """Coverage of the best parameter (at lam = 0.95) of each family: does the guarantee hold per cell?"""
-    lam = min(args.lams, key=lambda x: abs(x - 0.95))
+def adopted(rows, scen, fam, args):
+    """The row of a family at the adopted point (the baseline has a single row)."""
+    return next(r for r in rows if r["scenario"] == scen and r["family"] == fam
+                and (r["param"] == "" or abs(r["param"] - args.day_eps) < 1e-9))
+
+
+def print_adopted(pol_rows, args):
+    """MAIN COMPARISON: plain STID against our method at the adopted point (nothing chosen on test)."""
     for scen in scenarios(args):
-        print(f"\ncoverage of the best policy at lam = {lam:g}, scenario {scen}")
-        print(f"{'policy':25s} {'param':>6s} {'all values':>11s} {'window':>7s} {'outside':>8s} {'cell p10':>9s} "
-              f"{'busiest 5':>10s}")
+        print(f"\n=== adopted point, scenario {scen}: eps {args.day_eps:g} in {args.day_start:g}-{args.day_end:g} h "
+              f"(target {100 * (1 - args.day_eps):.0f}%), eps_out {eps_outside(args.day_eps, args):g} outside "
+              f"(target {100 * (1 - eps_outside(args.day_eps, args)):.0f}%) ===")
+        print(f"{'policy':25s} {'energy%':>8s} {'unmet%':>7s} {'all':>6s} {'window':>7s} {'outside':>8s} "
+              f"{'cell p10':>9s} {'busiest 5':>10s} {'wakeups/d':>10s}")
         for fam in FAMILIES:
-            r = best(pol_rows, scen, fam, lam)
-            print(f"{fam:25s} {str(r['param']):>6s} {r['coverage_%']:10.1f}% {r['coverage_window_%']:6.1f}% "
-                  f"{r['coverage_outside_%']:7.1f}% {r['cell_cov_p10_%']:8.1f}% {r['busiest5_cov_%']:9.1f}%")
+            r = adopted(pol_rows, scen, fam, args)
+            print(f"{fam:25s} {r['energy_%']:8.2f} {r['unmet_%']:7.3f} {r['coverage_%']:5.1f}% "
+                  f"{r['coverage_window_%']:6.1f}% {r['coverage_outside_%']:7.1f}% {r['cell_cov_p10_%']:8.1f}% "
+                  f"{r['busiest5_cov_%']:9.1f}% {r['wakeups_day']:10.2f}")
 
 
 def figure(pol_rows, opt_rows, args, path):
@@ -367,9 +380,16 @@ def figure(pol_rows, opt_rows, args, path):
     fig, axes = plt.subplots(1, len(scens), figsize=(6.5 * len(scens), 5), squeeze=False)
     for ax, scen in zip(axes[0], scens):
         for fam in FAMILIES:
+            a = adopted(pol_rows, scen, fam, args)
+            if a["param"] == "":
+                ax.plot([a["unmet_%"]], [a["energy_%"]], "D", color=COLORS[fam], ms=11, mec="black", label=fam)
+                continue
             sub = sorted((r for r in pol_rows if r["scenario"] == scen and r["family"] == fam),
                          key=lambda r: r["unmet_%"])
-            ax.plot([r["unmet_%"] for r in sub], [r["energy_%"] for r in sub], "o-", color=COLORS[fam], label=fam)
+            ax.plot([r["unmet_%"] for r in sub], [r["energy_%"] for r in sub], "o-", color=COLORS[fam],
+                    label=f"{fam}, eps grid")
+            ax.plot([a["unmet_%"]], [a["energy_%"]], "D", color=COLORS[fam], ms=11, mec="black",
+                    label=f"{fam}, adopted eps {args.day_eps:g}")
         sub = sorted((r for r in opt_rows if r["scenario"] == scen), key=lambda r: r["unmet_%"])
         ax.plot([r["unmet_%"] for r in sub], [r["energy_%"] for r in sub], "s--", color=COLORS["optimal (oracle)"],
                 label="optimal (oracle), one point per lam")
@@ -456,7 +476,7 @@ def main():
           f"{args.night_eps:g})")
     pol_rows, opt_rows = run(cal, ev, args)
     print_summary(pol_rows, opt_rows, args)
-    print_coverage(pol_rows, args)
+    print_adopted(pol_rows, args)
     figure(pol_rows, opt_rows, args, os.path.join(args.out_dir, f"energy_frontier_h{args.horizon * 10}.png"))
     save_csv(pol_rows, os.path.join(args.out_dir, "energy_policies.csv"))
     save_csv(opt_rows, os.path.join(args.out_dir, "energy_optimal.csv"))
