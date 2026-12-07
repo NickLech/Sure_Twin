@@ -108,7 +108,7 @@ def parse_all(argv=None):
     ap.add_argument("--kappa_wh", type=float, default=None,
                     help="Wh per full wake-up (all chains); overrides --wake_steps")
     ap.add_argument("--eps_grid", type=float, nargs="*",
-                    default=[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005, 0.0002, 0.0001],
+                    default=[0.99, 0.95,0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005],
                     help="violation rates of the conformal margins (0.5 = median; the first run stopped at 0.5 and 0.01, "
                          "where the best value of several rows was)")
     ap.add_argument("--tau_grid", type=float, nargs="*",
