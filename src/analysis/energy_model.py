@@ -3,22 +3,26 @@ Energy model of a cell that can be asleep, partially shut down or fully on (nump
 
 The power of a cell follows the shape agreed with the project supervisor: a STEP plus a SEGMENT that grows up to
 the maximum (EARTH linear model). Two cases:
-  - realistic (default, EARTH values): an active chain draws a fixed part P0 plus a part proportional to its load;
-    a sleeping chain draws P_sleep;
+  - realistic (default): an active unit draws a fixed part P0 plus a part proportional to its load; a sleeping
+    unit draws P_sleep;
   - ideal (`Power.ideal()`): power proportional to the load from the origin (P0 = 0, P_sleep = 0), the limit in which
     shutting down chains brings nothing beyond load following.
-Only two ratios matter, the fixed share P0 / (P0 + dp P_max) and the sleep share P_sleep / (P0 + dp P_max)
-(EARTH: 0.58 and 0.33; Golard et al. 2024, measured on 2023 equipment: about 0.46 and 0.23, see docs/LITERATURE.md);
-`energy_eval.py --sensitivity` also runs a variant with the Golard-like ratios.
+Only two ratios matter, the fixed share P0 / (P0 + dp P_max) and the sleep share P_sleep / (P0 + dp P_max).
+Default: 0.46 and 0.23, computed from Golard et al. 2024 (eq. 4-12 and Table II, parameters fitted on 2023
+equipment) for an LTE 4T4R RRU cell at 1.8 GHz, 20 MHz, 40 W per TX chain, FDD, with the baseband link share kept
+on when asleep (without it the sleep share is 0.14). EARTH (Auer et al., D2.3, table 8, macro row: P0 130 W,
+P_sleep 75 W, i.e. 0.58 and 0.33) is a sensitivity variant of `energy_eval.py --sensitivity`.
 
-Each cell is modelled as one macro base station with N_TRX transceiver chains. EARTH (Auer et al., deliverable
-D2.3, eq. 4-3 and table 8, macro row):
+Each cell is modelled as one macro base station with N_TRX shutdown units (carriers of a sector, or TRX chains;
+default 12 = 3 sectors x 4). The linear form is EARTH (D2.3, eq. 4-3), also eq. (3) of Lopez-Perez et al.,
+IEEE COMST 2022 (see docs/LITERATURE.md):
 
-    active chain   P = P0 + dp * P_max * rho                    rho = load of the chain, in [0, 1]
-    sleeping chain P = P_sleep
-    macro values   N_TRX = 6, P_max = 20 W, P0 = 130 W, dp = 4.7, P_sleep = 75 W
+    active unit    P = P0 + dp * P_max * rho                    rho = load of the unit, in [0, 1]
+    sleeping unit  P = P_sleep
+    default values N_TRX = 12, P_max = 20 W, dp = 4.7 (EARTH), P0 = 80 W, P_sleep = 40 W (Golard shares)
+    -> 174 W per unit at full load, 2.1 kW per site: the value of Golard's 3-sector 4T4R LTE site (3 x 0.69 kW)
 
-A LEVEL k is the number of active chains (0 = the whole cell asleep, N_TRX = fully on). With k >= 1:
+A LEVEL k is the number of active units (0 = the whole cell asleep, N_TRX = fully on). With k >= 1:
 
     power  = k * (P0 + dp * P_max * rho_k) + (N_TRX - k) * P_sleep,   rho_k = min(1, y / cap_k)
     cap_k  = cap_full * k / N_TRX          capacity [a.u.] of the level, in the units of the activity index y
@@ -31,8 +35,17 @@ is assumed to absorb it. Global on/off is the case with levels (0, N_TRX); parti
     energy = power * step_h                [Wh] per cell and step
     switching: every increase of the level costs kappa_wh * (k_new - k_old) / N_TRX [Wh]; decreases are free.
     kappa_wh is NOT measured. energy_eval.py sets it as the woken chains drawing FULL power for --wake_steps steps
-    (default 1 = one whole 10-min step: 224 Wh for a whole EARTH cell, an upper bound of the transition time);
+    (default 0.1 = one minute: 35 Wh for a whole cell with the default values; 1 = a whole 10-min step, an upper
+    bound; the activation times of the survey's sleep modes are below one second, Fig. 17);
     --kappa_wh overrides it. The level itself changes within the step (the transition time is paid only via kappa).
+
+A unit is a carrier / TRX chain switched off for minutes (carrier shutdown, Lopez-Perez et al. 2022, Sect. VII;
+deactivation of layers / bands, Golard et al. 2024, Sect. V, where the capacity is C = N_L x B, proportional to the
+active layers). N_TRX only changes the granularity: with the same per-unit values both ratios are unchanged (6 and
+24 are sensitivity variants). The per-unit ratios are those of a whole Golard cell, i.e. the shared parts (misc.
+front-end, baseband) are spread over the units: an approximation. It is NOT a massive MIMO model (64 antennas),
+which has a different power model (Lopez-Perez et al. 2022, eq. 5-8) and a rate that does not grow in proportion to
+the active antennas. P_sleep / P0 = 0.5 lies between sleep modes 2 and 3 of that survey (eq. 37: 0.69 and 0.29).
 
 Assumptions that are NOT in the data and must be stated whenever results are shown:
   - a cell is one macro cell with the parameters of the chosen power model, whatever its traffic;
@@ -53,11 +66,11 @@ STEPS_PER_DAY = 144
 
 @dataclass(frozen=True)
 class Power:
-    n_trx: int = 6
-    p_max: float = 20.0        # W, maximum RF output power per chain
-    p0: float = 130.0          # W, supply power of an active chain at zero load
-    dp: float = 4.7            # slope of the load-dependent part
-    p_sleep: float = 75.0      # W, supply power of a sleeping chain
+    n_trx: int = 12            # shutdown units (3 sectors x 4 carriers / TRX chains)
+    p_max: float = 20.0        # W, maximum RF output power per unit (EARTH)
+    p0: float = 80.0           # W, supply power of an active unit at zero load (fixed share 0.46, Golard 2024)
+    dp: float = 4.7            # slope of the load-dependent part (EARTH)
+    p_sleep: float = 40.0      # W, supply power of a sleeping unit (sleep share 0.23, Golard 2024)
     step_h: float = 10 / 60    # hours per time step
 
     def watts(self, k, rho):

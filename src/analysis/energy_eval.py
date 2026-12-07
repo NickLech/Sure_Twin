@@ -2,9 +2,10 @@
 Energy and QoS of simple decision rules against the best possible one, with a power model.
 
 For every cell the decision is a LEVEL = number of active transceiver chains (see energy_model.py: 0 = asleep ...
-N_TRX = fully on). Power: a step plus a segment growing up to the maximum (--power_model earth, the default,
-realistic) or proportional to the load from the origin (--power_model ideal). 
-    partial    levels --levels_partial       partial shutdown (default 1 2 3 4 5 6): the cell is never switched
+N_TRX = fully on; default 12 units = 3 sectors x 4 carriers/chains). Power: a step plus a segment growing up to the
+maximum (--power_model earth, the default, realistic: EARTH linear form with the Golard et al. 2024 ratios) or
+proportional to the load from the origin (--power_model ideal).
+    partial    levels --levels_partial       partial shutdown (default 1 ... N_TRX): the cell is never switched
                                              off, so it keeps coverage and no neighbour has to absorb its traffic
     on/off     levels (0, N_TRX)             global on/off, only with --with_onoff (it needs --sleep_frac)
 
@@ -34,18 +35,21 @@ coverage_outside_% inside / outside the window, cell_cov_p10_% = 10th percentile
 coverage, busiest5_cov_% = mean coverage of the 5 busiest cells. eps_out is the eps used outside the window.
 
 CHOICES (each one follows a rule, none is tuned; the options change them):
-  - power: step + segment of EARTH (default) and, as a second anchor, the fixed/sleep ratios of Golard et al. 2024
-    (--sensitivity); --power_model ideal is the limit case without fixed power;
-  - levels: the cell is never switched off (partial shutdown), capacity proportional to the active chains;
+  - power: step + segment of EARTH (linear form) with the fixed / sleep shares 0.46 / 0.23 of Golard et al. 2024
+    (P0 80 W, P_sleep 40 W per unit); the EARTH values (P0 130 W, P_sleep 75 W: 0.58 / 0.33) and a deeper sleep
+    (P_sleep 24 W: 0.14) are --sensitivity variants; --power_model ideal is the limit case without fixed power;
+  - levels: the cell is never switched off (partial shutdown), N_TRX = 12 units (3 sectors x 4 carriers or TRX
+    chains; 6 and 24 are --sensitivity variants), capacity proportional to the active units;
   - capacity of a fully on cell = the maximum of its own activity on the calibration split (--cap_headroom 1.0 x
     the --cap_q 1.0 quantile): the cell is sized on its observed peak;
-  - a wake-up costs the energy of the woken chains drawing FULL power for --wake_steps time steps (default 1: a whole
-    10-min step, an upper bound of the transition time, which is not measured), charged per chain: raising the level
-    by dk costs wake_steps x full power x step x dk / N_TRX. --kappa_wh overrides it; wakeups_day reports how often
-    the level rises. --wake_steps 0 (free) and 0.25 are run as sensitivity variants;
+  - a wake-up costs the energy of the woken chains drawing FULL power for --wake_steps time steps (default 0.1: one
+    minute, still far above the sub-second activation times of the sleep modes in Lopez-Perez et al. 2022, Fig. 17;
+    not measured), charged per chain: raising the level by dk costs wake_steps x full power x step x dk / N_TRX.
+    --kappa_wh overrides it; wakeups_day reports how often the level rises. --wake_steps 0 (free) and 1 (a whole
+    10-min step, upper bound) are run as sensitivity variants;
   - activity is taken as proportional to load (the dataset has nothing else) and a cell is one macro site.
---sensitivity repeats the comparison for cap_headroom 1.2 / 1.5, wake_steps 0 / 0.25 and two other fixed/sleep
-power ratios, and writes energy_sensitivity.csv. The operating point is a LIMIT ON UNMET TRAFFIC read with
+--sensitivity repeats the comparison for cap_headroom 1.2 / 1.5, wake_steps 0 / 1, n_trx 6 / 24, the EARTH ratios
+and a deeper sleep, and writes energy_sensitivity.csv. The operating point is a LIMIT ON UNMET TRAFFIC read with
 energy_budget.py, not a weight; lam only defines the optimum (it is its Lagrange multiplier).
 
 Saved in --out_dir (default results/costs/energy for earth, results/costs/energy_ideal for ideal):
@@ -85,9 +89,11 @@ COLORS = {"point / target": "tab:orange", "bound (scheduled margin)": "tab:red",
 EPS_OUT_MAX = 0.99      # cap of the eps outside the window (eps_out = eps * night_eps / day_eps)
 # one-at-a-time variants of the assumptions: (option, value)
 SENSITIVITY = [("cap_headroom", 1.2), ("cap_headroom", 1.5),
-               ("wake_steps", 0.0), ("wake_steps", 0.25),
-               ("p_sleep", 52.0),                       # sleep share 0.23 instead of 0.33, fixed share unchanged
-               ("p0, p_sleep", (80.0, 40.0))]           # fixed share 0.46 and sleep share 0.23 (Golard et al. 2024)
+               ("wake_steps", 0.0), ("wake_steps", 1.0),
+               ("n_trx", 6), ("n_trx", 24),               # coarser / finer levels, same ratios
+               ("p0, p_sleep", (130.0, 75.0)),            # EARTH values: fixed share 0.58, sleep share 0.33
+               ("p_sleep", 24.0)]                         # sleep share 0.14: survey sleep mode 3 (0.29 x P0), or
+                                                          # Golard without the shared baseband link
 
 
 def parse_all(argv=None):
@@ -100,25 +106,28 @@ def parse_all(argv=None):
     ap.add_argument("--out_dir", default=None,
                     help="default results/costs/energy (earth) or results/costs/energy_ideal (ideal)")
     ap.add_argument("--power_model", choices=["earth", "ideal"], default="earth",
-                    help="earth: step + segment (EARTH values, realistic); ideal: power proportional to the load from "
+                    help="earth: step + segment (EARTH form, Golard et al. 2024 ratios, realistic); ideal: power proportional to the load from "
                          "the origin (P0 = 0, P_sleep = 0). --n_trx, --p_max, --p0, --dp, --p_sleep set the values")
-    ap.add_argument("--levels_partial", type=int, nargs="*", default=[1, 2, 3, 4, 5, 6],
-                    help="levels (active chains) of the partial scenario; n_trx is added if missing. The default never "
-                         "switches the whole cell off (it keeps coverage), so no neighbour absorbs its traffic")
+    ap.add_argument("--levels_partial", type=int, nargs="*", default=None,
+                    help="levels (active units) of the partial scenario (default 1 ... n_trx); n_trx is added if "
+                         "missing. The default never switches the whole cell off (it keeps coverage), so no neighbour absorbs its traffic")
     ap.add_argument("--with_onoff", action="store_true",
                     help="also run the global on/off scenario (levels 0 and n_trx): it needs --sleep_frac, the share of "
                          "the capacity that an asleep cell still serves (default 0: nothing, the neighbours are not assumed)")
-    ap.add_argument("--n_trx", type=int, default=6)
+    ap.add_argument("--n_trx", type=int, default=12,
+                    help="shutdown units per cell (12 = 3 sectors x 4 carriers / TRX chains of a 4T4R macro site)")
     ap.add_argument("--p_max", type=float, default=20.0, help="W, max RF output power per chain")
-    ap.add_argument("--p0", type=float, default=130.0, help="W, active chain at zero load")
+    ap.add_argument("--p0", type=float, default=80.0,
+                    help="W, active unit at zero load (fixed share 0.46, Golard et al. 2024; EARTH: 130)")
     ap.add_argument("--dp", type=float, default=4.7, help="slope of the load-dependent power")
-    ap.add_argument("--p_sleep", type=float, default=75.0, help="W, sleeping chain")
+    ap.add_argument("--p_sleep", type=float, default=40.0,
+                    help="W, sleeping unit (sleep share 0.23, Golard et al. 2024; EARTH: 75)")
     ap.add_argument("--cap_q", type=float, default=1.0, help="quantile of the cell's activity (calibration split)")
     ap.add_argument("--cap_headroom", type=float, default=1.0, help="capacity of a fully on cell = headroom x quantile (1.0: sized on the observed peak)")
     ap.add_argument("--sleep_frac", type=float, default=0.0, help="capacity of an asleep cell / full capacity (only level 0)")
-    ap.add_argument("--wake_steps", type=float, default=1.0,
-                    help="wake-up cost: time steps during which the woken chains draw full power (1 = a whole step, "
-                         "an upper bound of the transition time)")
+    ap.add_argument("--wake_steps", type=float, default=0.1,
+                    help="wake-up cost: time steps during which the woken units draw full power (0.1 = one minute; "
+                         "1 = a whole step, an upper bound of the transition time)")
     ap.add_argument("--kappa_wh", type=float, default=None,
                     help="Wh per full wake-up (all chains); overrides --wake_steps")
     ap.add_argument("--eps_grid", type=float, nargs="*",
@@ -151,7 +160,8 @@ def make_power(args):
 
 
 def scenarios(args):
-    out = {"partial": sorted(set(args.levels_partial) | {args.n_trx})}
+    partial = args.levels_partial if args.levels_partial is not None else range(1, args.n_trx + 1)
+    out = {"partial": sorted(set(partial) | {args.n_trx})}
     if args.with_onoff:
         out = {"on/off": [0, args.n_trx], **out}
     return out
