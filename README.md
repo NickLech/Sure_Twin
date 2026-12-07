@@ -47,9 +47,9 @@ src/
   data/       convert_milan_to_basicts.py, make_split_view.py
   training/   train_STID.py, eval_split.py
   analysis/   analyse_result.py, conformal_eval.py, schedule_conformal.py, schedule_final_metrics.py,
-              schedule_select_val.py, energy_model.py, energy_eval.py, energy_budget.py, energy_apriori.py,
-              cell_diagnosis.py
-  plotting/   plot_timeseries.py, plot_signed_error.py, plot_concentration.py, plot_confident.py, busiest_levels.py
+              schedule_select_val.py, energy_model.py, energy_eval.py, energy_budget.py
+  plotting/   plot_timeseries.py, plot_signed_error.py, plot_signed_error_conformal.py, plot_concentration.py,
+              plot_confident.py, busiest_levels.py, decile_representation.py
 scripts/      setup.sh (venv + dependencies), slurm/run_train.sh, run_eval.sh (job arrays, seeds 0-9)
 docs/         SETUP.md, CLUSTER_GUIDE.md (UniTrento GPU cluster), DATA_NOTES.md, LITERATURE.md (sources of the energy model)
 datasets/     MILAN, MILAN_val (+ ETTh1, format reference)
@@ -146,24 +146,22 @@ python src/analysis/schedule_select_val.py --val_data datasets/MILAN_val --val_c
 ```bash
 python src/analysis/energy_eval.py --horizon 1 CAL               # add --sensitivity for the variants
 python src/analysis/energy_budget.py                              # from the CSV files, no data needed
-python src/analysis/energy_apriori.py --horizon 1 CAL
-python src/analysis/cell_diagnosis.py --horizon 1 --eps 0.05 --grid_side 50 CAL
 ```
 *Model* (`energy_model.py`, numpy only). Each cell is one macro base station with 6 transceiver chains and the EARTH power model (Auer et al., D2.3, table 8: `P_max` 20 W, `P0` 130 W, `dp` 4.7, `P_sleep` 75 W), shaped as agreed with the supervisor: an active chain draws `P0` plus a part proportional to its load, a sleeping chain `P_sleep`. A decision is a **level** = number of active chains (1 to 6; the cell is never switched off, so it keeps coverage and no neighbour absorbs its traffic); the capacity is proportional to the active chains. `--power_model ideal` is the limit case with power proportional to the load from the origin, where shutting chains down brings nothing. Only two ratios matter: fixed share `P0 / (P0 + dp P_max)` (EARTH 0.58) and sleep share (0.33); Golard et al. (IEEE 2024) measured about 0.46 and 0.23, run as a variant. Sources: [`docs/LITERATURE.md`](docs/LITERATURE.md).
 
 *Choices* (each follows a rule, none is tuned): activity proportional to load and one macro site per cell (the dataset has nothing else); capacity of a fully on cell = the maximum of its activity on val (`--cap_headroom` 1.0 x `--cap_q` 1.0); a wake-up costs the woken chains at full power for `--wake_steps` steps (default 1 = one 10-min step, 224 Wh per whole cell; an upper bound, **not measured**; `--kappa_wh` overrides it); the global on/off scenario only with `--with_onoff`.
 
 *Scripts*
-- `energy_eval.py`: compares always on; the point forecast with a utilisation target `tau` (plain operator rule, no guarantee); the forecast + additive conformal level margin `eps` (the adopted method); and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). It reports energy %, unmet %, switching, coverage (all values, 10th percentile over cells, 5 busiest cells) and the share of the achievable saving each policy obtains. The best parameter of each family is chosen with hindsight on the test set (a best case). `lam` only defines the optimum (its Lagrange multiplier). `--sensitivity` varies `--cap_headroom` 1.2 / 1.5, `--wake_steps` 0 / 0.25, `--p_sleep` 52 and `--p0 80 --p_sleep 40` (fixed share 0.46, sleep share 0.23).
+- `energy_eval.py`: compares always on; the point forecast with a utilisation target `tau` (plain operator rule, no guarantee); the forecast + additive conformal level margin **with the adopted time-of-day schedule** (margins calibrated per period, window `--day_start`-`--day_end`, default 9-18 h: `eps` inside the window and `eps x night_eps / day_eps` outside, i.e. 2.5 x eps, capped at 0.99, so the two bands keep the 90 % / 75 % ratio along the sweep; `eps` = 0.10 is the adopted point); and the **optimum knowing the true activity** (dynamic programming, a lower bound for any policy with the same levels). It reports energy %, unmet %, switching, coverage (all values, 10th percentile over cells, 5 busiest cells) and the share of the achievable saving each policy obtains. The best parameter of each family is chosen with hindsight on the test set (a best case). `lam` only defines the optimum (its Lagrange multiplier). `--sensitivity` varies `--cap_headroom` 1.2 / 1.5, `--wake_steps` 0 / 0.25, `--p_sleep` 52 and `--p0 80 --p_sleep 40` (fixed share 0.46, sleep share 0.23).
 - `energy_budget.py`: the operating point as a **limit on unmet traffic** instead of a weight: lowest energy of each family within the limit; writes `energy_unmet_budget.csv`.
-- `energy_apriori.py`: chooses tau or eps **on val only** for each limit and applies it unchanged to the test (`energy_apriori.csv`, `energy_apriori_h10.png`). Both rules respect the limit, so the margin has no advantage in how its parameter is chosen; its advantage is the declared coverage per activity level at an energy equivalent to the target.
-- `cell_diagnosis.py`: why some cells are under-covered. For the margin at `--eps` it lists the cells more than `--low_gap` (0.05) below the target and compares them with the others (activity, val-test shift, WAPE, bias, variability, zeros, burstiness, day and hour of the misses); it checks persistence (val against test coverage) and, with `--grid_side 50`, whether the cells are neighbours (assumes a row-major square grid, not verified).
-- Grids: `--tau_grid` 0.2-1.5, `--eps_grid` 0.002-0.9. The dynamic programming was checked against a brute-force search on synthetic data (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
+- Grids: `--tau_grid` 0.2-1.5, `--eps_grid` 0.0005-0.99 (eps inside the window). Coverage is reported over all values, inside and outside the window; the per-cell coverage (`energy_cell_coverage.csv`) is computed on the window hours, with the `*_out_%` columns for the other hours. The dynamic programming was checked against a brute-force search on synthetic data (12 seeds x 3 level sets x 9 combinations of `lam` and `kappa`, with gaps in time).
 
 **Optional plots**
 ```bash
 python src/plotting/plot_confident.py --horizon 1 --eps 0.05 CAL
 python src/plotting/busiest_levels.py --horizon 1 CAL
+python src/plotting/decile_representation.py --horizon 1 CAL       # one cell per activity decile, with the bound
+python src/plotting/plot_signed_error_conformal.py --horizon 1 CAL # signed error of the conformal bound
 python src/plotting/plot_concentration.py
 ```
 
@@ -172,12 +170,12 @@ python src/plotting/plot_concentration.py
 | Script | Output |
 |---|---|
 | `analyse_result.py` | `results/figures/accuracy/analysis.png` |
-| `plot_confident.py`, `busiest_levels.py` | `results/figures/conformal/confident_pred.png`, `busiest_levels.png` |
-| `schedule_conformal.py` | `results/figures/schedule/schedule_summary.png`, `schedule_busiest.png` |
-| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/` |
+| `plot_confident.py`, `busiest_levels.py`, `decile_representation.py` | `results/figures/conformal/confident_pred.png`, `busiest_levels.png`, `decile_representation.png` |
+| `plot_signed_error.py`, `plot_signed_error_conformal.py` | `results/figures/accuracy/signed_error.png`, `signed_error_conformal.png` |
+| `schedule_conformal.py` | `results/figures/schedule/schedule_busiest.png` (kept) and `schedule_summary.png` (generated, not kept in the repository) |
+| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`: the CSV/JSON of all combinations and only the figure of the chosen one (`schedule_final_metrics_h10_w9-18_merged.png`); the other figures are generated, not kept |
 | `schedule_select_val.py` | `results/final_metrics/selection_val/` |
-| `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`/`.png`, `energy_frontier_h10.png`); `results/costs/energy_ideal/` with `--power_model ideal` |
-| `energy_budget.py`, `energy_apriori.py` | `results/costs/energy/` (`energy_unmet_budget.csv`; `energy_apriori.csv`, `.png`) |
-| `cell_diagnosis.py` | `results/costs/energy/cell_diagnosis_h10.csv`, `.png` (section 10.1 of the results) |
+| `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`/`.png`, `energy_frontier_h10.png`); `results/costs/energy_ideal/` with `--power_model ideal` (only the CSV files are kept) |
+| `energy_budget.py` | `results/costs/energy/energy_unmet_budget.csv` |
 
-`plot_timeseries.py`, `plot_signed_error.py` and `plot_concentration.py` write to `results/figures/accuracy/` and `results/figures/data/`; their outputs are not kept. Paths can be changed with `--out` / `--out_dir`. Discarded scripts write under `discarded/results/`.
+`plot_timeseries.py` and `plot_concentration.py` write to `results/figures/accuracy/` and `results/figures/data/`; their outputs are not kept. Paths can be changed with `--out` / `--out_dir`. Discarded scripts write under `discarded/results/`.

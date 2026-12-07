@@ -23,15 +23,16 @@ A LEVEL k is the number of active chains (0 = the whole cell asleep, N_TRX = ful
     power  = k * (P0 + dp * P_max * rho_k) + (N_TRX - k) * P_sleep,   rho_k = min(1, y / cap_k)
     cap_k  = cap_full * k / N_TRX          capacity [a.u.] of the level, in the units of the activity index y
 
-Level 0 (only if requested) has power N_TRX * P_sleep and a residual capacity theta: its traffic is assumed to be absorbed by the
-neighbouring cells up to theta (as in costs.py); the extra load of the neighbours is NOT charged (assumption).
-Global on/off is the case with levels (0, N_TRX); partial shutdown has intermediate levels.
+Level 0 (only if requested, energy_eval.py --with_onoff) has power N_TRX * P_sleep and a residual capacity theta
+(--sleep_frac x the full capacity, default 0): the part of its traffic above theta is counted as unmet; no neighbour
+is assumed to absorb it. Global on/off is the case with levels (0, N_TRX); partial shutdown has intermediate levels.
 
     unmet  = max(y - cap_k, 0)             traffic that the level cannot serve
     energy = power * step_h                [Wh] per cell and step
-    switching: every increase of the level costs kappa_wh * (k_new - k_old) / N_TRX [Wh] (kappa_wh is NOT
-    measured: the default 100 Wh is a placeholder, about 5-9 min of full power; DeepBSC does not give a value in Wh
-    either, only a switching-cost penalty factor); decreases are free; a wake-up is instantaneous.
+    switching: every increase of the level costs kappa_wh * (k_new - k_old) / N_TRX [Wh]; decreases are free.
+    kappa_wh is NOT measured. energy_eval.py sets it as the woken chains drawing FULL power for --wake_steps steps
+    (default 1 = one whole 10-min step: 224 Wh for a whole EARTH cell, an upper bound of the transition time);
+    --kappa_wh overrides it. The level itself changes within the step (the transition time is paid only via kappa).
 
 Assumptions that are NOT in the data and must be stated whenever results are shown:
   - a cell is one macro cell with the parameters of the chosen power model, whatever its traffic;
