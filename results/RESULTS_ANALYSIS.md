@@ -126,7 +126,7 @@ Not supported (limits)
 
 ## 8. Time-of-day schedule (final configuration)
 
-Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md) and `results/final_metrics/horizons_windows/schedule_final_metrics_all.csv`.
+Instead of one coverage level for the whole day, the final approach uses **90% coverage inside a daytime window and 75% outside it**, with the margin calibrated separately per period and per predicted-level decile (`src/analysis/schedule_conformal.py`). The full comparison over horizons (10, 20, 30 min) and windows (8-21, 9-18, 9-19 h) is in [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md) (figures `schedule_final_metrics_h<min>_w<start>-<end>.png`).
 
 Two metrics, both dimensionless percentages of the total activity on the test set:
 - **unmet** = sum(max(true - bound, 0)) / sum(true): activity not covered (lower = safer);
@@ -147,7 +147,7 @@ Per-cell coverage: the targets (90% / 75%) hold on all cells and windows togethe
 
 ### 8.1 Choice of horizon and window on val only
 
-`src/analysis/schedule_select_val.py` repeats the comparison on the val split only (3 contiguous folds of about 1.6 days; margins calibrated on the other folds, leaving a 24 h gap; the test set is not loaded). Outputs in `results/final_metrics/selection_val/`. Result: 10 min is the cheapest in every fold; 9-18 has the lowest mean J in both bands, but 9-19 and 8-21 are slightly cheaper in one fold, so the window is not distinguishable from noise and the reference is kept. Details and table: [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md). J "all hours" is not used to compare windows, because a wider window puts more hours at λ = 0.90 and looks cheaper only for that reason.
+`src/analysis/schedule_select_val.py` repeats the comparison on the val split only (3 contiguous folds of about 1.6 days; margins calibrated on the other folds, leaving a 24 h gap; the test set is not loaded), without any weight: a candidate replaces 10 min / 9-18 h only if it has lower unmet and lower over-provisioning (all hours) in every fold. Figure: `results/final_metrics/selection_val/selection_val.png`. Result: 10 min beats 20 and 30 min on both metrics in every fold; between windows there is a trade-off (a wider window has less unmet and more over-provisioning), so the window is a policy choice and the reference 9-18 h is kept. Details and tables: [`final_metrics/horizons_windows/README.md`](final_metrics/horizons_windows/README.md).
 
 ---
 

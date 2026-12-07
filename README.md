@@ -138,8 +138,8 @@ python src/analysis/schedule_final_metrics.py CAL
 python src/analysis/schedule_select_val.py --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 ```
 - `schedule_conformal.py`: coverage 90% inside a daytime window and 75% outside, margins calibrated per period and per predicted-level decile (defaults: the adopted window 9-18 h, `--day_eps 0.10`, `--night_eps 0.25`; the other scripts import these defaults).
-- `schedule_final_metrics.py`: unmet and over-provisioning for 3 horizons x 3 windows (`--horizons`, `--windows`, for example `--horizons 1 --windows 9-18`), with the weighted cost J. `--lam` (window) and `--lam_night` (outside) default to `1 - day_eps` and `1 - night_eps`, the weights the bound is calibrated for (a bound at coverage `1 - eps` minimises J with `lam = 1 - eps`); the cost of 'all hours' combines the bands by their share of the true activity.
-- `schedule_select_val.py`: chooses horizon and window **without loading the test set** (3 contiguous blocks of val, margins calibrated on the others with a 24 h gap; `--n_folds`, `--gap_steps`, `--ref_horizon`, `--ref_window`). A candidate replaces the reference only if it is cheaper in every fold. Run it on the cluster, where `MILAN_val` is a link to the data.
+- `schedule_final_metrics.py`: for 3 horizons x 3 windows (`--horizons`, `--windows`, for example `--horizons 1 --windows 9-18`), compares STID, the scheduled bound and the margin fixed at 90 % / 75 % on the average of unmet and over-provisioning (50 / 50), unmet only and over-provisioning only, for all hours, window hours and other hours. One figure and one printed table per combination; no CSV.
+- `schedule_select_val.py`: chooses horizon and window **without loading the test set** (3 contiguous blocks of val, margins calibrated on the others with a 24 h gap; `--n_folds`, `--gap_steps`, `--ref_horizon`, `--ref_window`) and **without a weight**: a candidate replaces the reference only if it has lower unmet and lower over-provisioning in every fold. Figure and printed table only. Run it on the cluster, where `MILAN_val` is a link to the data.
 - **Chosen configuration: horizon 10 min, window 9-18 h.** Motivation, table and limits: [`results/final_metrics/horizons_windows/README.md`](results/final_metrics/horizons_windows/README.md). Adding J and redoing the choice on val only give the same result.
 
 **7. Energy model, partial shutdown, distance from the optimum**
@@ -172,8 +172,8 @@ python src/plotting/plot_concentration.py
 | `plot_confident.py`, `busiest_levels.py`, `decile_representation.py` | `results/figures/conformal/confident_pred.png`, `busiest_levels.png`, `decile_representation.png` |
 | `plot_signed_error.py`, `plot_signed_error_conformal.py` | `results/figures/accuracy/signed_error.png`, `signed_error_conformal.png` |
 | `schedule_conformal.py` | `results/figures/schedule/schedule_busiest.png` (kept) and `schedule_summary.png` (generated, not kept in the repository) |
-| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/`: the CSV/JSON of all combinations and the figure of the chosen combination (`schedule_final_metrics_h10_w9-18.png`: per band, unmet vs over-provisioning with the iso-cost line of the proposal, and J of every approach) and `schedule_final_metrics_overview.png` (J by horizon and window); the figures of the other combinations are generated, not kept. `--from_json` redraws the figures without data |
-| `schedule_select_val.py` | `results/final_metrics/selection_val/` |
+| `schedule_final_metrics.py` | `results/final_metrics/horizons_windows/schedule_final_metrics_h<min>_w<start>-<end>.png`, one per combination |
+| `schedule_select_val.py` | `results/final_metrics/selection_val/selection_val.png` |
 | `energy_eval.py` | `results/costs/energy/` (`energy_policies.csv`, `energy_optimal.csv`, `energy_adopted.csv`, `energy_sensitivity.csv`, `energy_cell_coverage.csv`/`.png`, `energy_frontier_h10.png`); `results/costs/energy_ideal/` with `--power_model ideal` (only the CSV files are kept) |
 
 `plot_timeseries.py` and `plot_concentration.py` write to `results/figures/accuracy/` and `results/figures/data/`; their outputs are not kept. Paths can be changed with `--out` / `--out_dir`. Discarded scripts write under `discarded/results/`.
