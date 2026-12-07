@@ -2,6 +2,8 @@
 
 **The choice does not change when the cost is added: horizon = 10 min, window = 9-18 h** (90% in window, 75% outside window), approach *scheduled, calibrated per period*.
 
+Figures: [`schedule_final_metrics_h10_w9-18.png`](schedule_final_metrics_h10_w9-18.png) (chosen combination: per band, unmet vs over-provisioning of every approach with the iso-cost line of the proposal, and J of every approach) and [`schedule_final_metrics_overview.png`](schedule_final_metrics_overview.png) (J of the proposal by horizon and window).
+
 ## Criterion
 
 Same as the previous table (unmet and over-provisioning per time band), plus the weighted cost of each band:

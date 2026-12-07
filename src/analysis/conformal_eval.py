@@ -1,15 +1,18 @@
 """
-Compares ways of building an UPPER bound on activity (input of the sleep-mode decision).
+What and why: compares six ways of turning the forecast into an UPPER bound on activity (no margin, Gaussian
+ensemble, global conformal, conformal by predicted-level decile, and two spread-scaled variants), to justify the
+choice of "conformal by level" as the bound behind the sleep-mode decisions; it also provides load_split(),
+conf_q() and N_BINS to the schedule, energy and plotting scripts.
 
-Two modes (run from the repository root):
-  1) separate calibration set (recommended): calibrate on the val split, evaluate on the whole test
-         python src/analysis/conformal_eval.py --horizon 3 \
-             --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-  2) fallback, no --cal_data: first --cal_frac of the test = calibration, the rest = evaluation
+Results: printed only (see results/RESULTS_ANALYSIS.md, section 5): coverage, margin width and the worst/best
+coverage over level deciles, clock blocks and days at 90 / 95 / 99 %, plus a per-day table; they show which bound
+reaches its target with the smallest margin and the most uniform coverage.
 
-Loading is shared with analyse_result.py (same scaler, last-batch fix, --exclude); all values
-are in ORIGINAL scale [a.u.]. --horizon is 1-based: 1 = 10 min ahead, 3 = 30 min.
-Also provides load_split(), conf_q() and N_BINS to the schedule and plotting scripts.
+Run (from the repository root; calibration on val, evaluation on the whole test; without --cal_data the first
+--cal_frac of the test calibrates instead):
+    python src/analysis/conformal_eval.py --horizon 1 \
+        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
+--horizon is 1-based (1 = 10 min ahead, 3 = 30 min); all values are in original units [a.u.].
 """
 import argparse
 import math
@@ -125,9 +128,9 @@ def subset(d, sl):
     return {k: (v[sl] if isinstance(v, np.ndarray) else v) for k, v in d.items()}
 
 
-def main():
-    args = parse_args()
-
+def load_cal_ev(args):
+    """(calibration, evaluation) splits: the val split (--cal_data) and the whole test, or, without --cal_data,
+    the first --cal_frac of the test and the rest."""
     ev = load_split(args.data, args.ckpts, args, "evaluation")
     if args.cal_data:
         if not args.cal_ckpts:
@@ -135,12 +138,17 @@ def main():
         cal = load_split(args.cal_data, args.cal_ckpts, args, "calibration")
         if cal["members"] != ev["members"]:
             raise SystemExit(f"different number of members: calibration {cal['members']} vs evaluation {ev['members']}")
-        mode = "calibration = separate split, evaluation = whole test"
     else:
-        S = ev["pred"].shape[0]
-        cut = int(S * args.cal_frac)
-        cal, ev = subset(ev, slice(0, cut)), subset(ev, slice(cut, S))
-        mode = f"FALLBACK: calibration = first {args.cal_frac:.0%} of test, evaluation = the rest"
+        cut = int(ev["pred"].shape[0] * args.cal_frac)
+        cal, ev = subset(ev, slice(0, cut)), subset(ev, slice(cut, ev["pred"].shape[0]))
+        print(f"FALLBACK: calibration = first {args.cal_frac:.0%} of test, evaluation = the rest")
+    return cal, ev
+
+
+def main():
+    args = parse_args()
+    cal, ev = load_cal_ev(args)
+    mode = "calibration = val split" if args.cal_data else f"calibration = first {args.cal_frac:.0%} of test"
     print(f"\n{ev['members']} members | horizon {args.horizon * 10} min | ORIGINAL scale [a.u.] | {mode}")
     print(f"calibration windows: {cal['pred'].shape[0]} | evaluation windows: {ev['pred'].shape[0]}")
 
@@ -173,9 +181,9 @@ def main():
         qb = np.array([conf_q(res_c[lb_c == b], eps) for b in range(N_BINS)])
         out["conformal by level"] = ev["pred"] + qb[lb_e]
         sp_c, sp_e = cal["spread"] + SPREAD_FLOOR, ev["spread"] + SPREAD_FLOOR
-        sc = res_c / sp_c
-        out["conformal / spread"] = ev["pred"] + conf_q(sc, eps) * sp_e
-        qnb = np.array([conf_q(sc[lb_c == b], eps) for b in range(N_BINS)])
+        score = res_c / sp_c                             # residual in units of ensemble spread
+        out["conformal / spread"] = ev["pred"] + conf_q(score, eps) * sp_e
+        qnb = np.array([conf_q(score[lb_c == b], eps) for b in range(N_BINS)])
         out["conformal by level / spread"] = ev["pred"] + qnb[lb_e] * sp_e
         return out
 

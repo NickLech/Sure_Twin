@@ -1,61 +1,32 @@
 """
-Energy model of a cell that can be asleep, partially shut down or fully on (numpy only, no data loading).
+What and why: power and cost model of a cell whose transceiver units can be put to sleep (numpy only, no data
+loading), with the dynamic-programming optimum that knows the true activity, so that forecast-based decisions can
+be turned into energy and unmet traffic and compared with the best achievable.
 
-The power of a cell follows the shape agreed with the project supervisor: a STEP plus a SEGMENT that grows up to
-the maximum (EARTH linear model). Two cases:
-  - realistic (default): an active unit draws a fixed part P0 plus a part proportional to its load; a sleeping
-    unit draws P_sleep;
-  - ideal (`Power.ideal()`): power proportional to the load from the origin (P0 = 0, P_sleep = 0), the limit in which
-    shutting down chains brings nothing beyond load following.
-Only two ratios matter, the fixed share P0 / (P0 + dp P_max) and the sleep share P_sleep / (P0 + dp P_max).
-Default: 0.46 and 0.23, computed from Golard et al. 2024 (eq. 4-12 and Table II, parameters fitted on 2023
-equipment) for an LTE 4T4R RRU cell at 1.8 GHz, 20 MHz, 40 W per TX chain, FDD, with the baseband link share kept
-on when asleep (without it the sleep share is 0.14). EARTH (Auer et al., D2.3, table 8, macro row: P0 130 W,
-P_sleep 75 W, i.e. 0.58 and 0.33) is a sensitivity variant of `energy_eval.py --sensitivity`.
+Results: none on its own; energy_eval.py uses it and writes results/costs/energy/ (energy % of always on, unmet %,
+switching), which shows how close each policy gets to the optimum.
 
-Each cell is modelled as one macro base station with N_TRX shutdown units (carriers of a sector, or TRX chains;
-default 12 = 3 sectors x 4). The linear form is EARTH (D2.3, eq. 4-3), also eq. (3) of Lopez-Perez et al.,
-IEEE COMST 2022 (see docs/LITERATURE.md):
+Run: not a script; import it (import energy_model as em), as energy_eval.py does.
 
-    active unit    P = P0 + dp * P_max * rho                    rho = load of the unit, in [0, 1]
+Power (EARTH linear form, Auer et al. D2.3 eq. 4-3; eq. 3 of Lopez-Perez et al., IEEE COMST 2022; docs/LITERATURE.md):
+    active unit    P = P0 + dp * P_max * rho          rho = load of the unit in [0, 1]
     sleeping unit  P = P_sleep
-    default values N_TRX = 12, P_max = 20 W, dp = 4.7 (EARTH), P0 = 80 W, P_sleep = 40 W (Golard shares)
-    -> 174 W per unit at full load, 2.1 kW per site: the value of Golard's 3-sector 4T4R LTE site (3 x 0.69 kW)
+    defaults       N_TRX 12 (3 sectors x 4 carriers / TRX chains), P_max 20 W, dp 4.7, P0 80 W, P_sleep 40 W
+                   -> 174 W per unit at full load, 2.1 kW per site (Golard et al. 2024, 3-sector 4T4R LTE site)
+Only two ratios matter: the fixed share P0 / (P0 + dp P_max) = 0.46 and the sleep share P_sleep / (P0 + dp P_max)
+= 0.23, computed from Golard et al. 2024 (eq. 4-12, Table II; 0.14 without the baseband link). EARTH (P0 130 W,
+P_sleep 75 W: 0.58 / 0.33) is a sensitivity variant; Power.ideal() (P0 = P_sleep = 0) is the limit case in which
+sleeping brings nothing beyond following the load. Not a massive MIMO model (64 antennas need eq. 5-8 of the survey).
 
-A LEVEL k is the number of active units (0 = the whole cell asleep, N_TRX = fully on). With k >= 1:
-
+Levels: level k = number of active units (0 = whole cell asleep, only with energy_eval.py --with_onoff).
     power  = k * (P0 + dp * P_max * rho_k) + (N_TRX - k) * P_sleep,   rho_k = min(1, y / cap_k)
-    cap_k  = cap_full * k / N_TRX          capacity [a.u.] of the level, in the units of the activity index y
-
-Level 0 (only if requested, energy_eval.py --with_onoff) has power N_TRX * P_sleep and a residual capacity theta
-(--sleep_frac x the full capacity, default 0): the part of its traffic above theta is counted as unmet; no neighbour
-is assumed to absorb it. Global on/off is the case with levels (0, N_TRX); partial shutdown has intermediate levels.
-
-    unmet  = max(y - cap_k, 0)             traffic that the level cannot serve
-    energy = power * step_h                [Wh] per cell and step
-    switching: every increase of the level costs kappa_wh * (k_new - k_old) / N_TRX [Wh]; decreases are free.
-    kappa_wh is NOT measured. energy_eval.py sets it as the woken chains drawing FULL power for --wake_steps steps
-    (default 0.1 = one minute: 35 Wh for a whole cell with the default values; 1 = a whole 10-min step, an upper
-    bound; the activation times of the survey's sleep modes are below one second, Fig. 17);
-    --kappa_wh overrides it. The level itself changes within the step (the transition time is paid only via kappa).
-
-A unit is a carrier / TRX chain switched off for minutes (carrier shutdown, Lopez-Perez et al. 2022, Sect. VII;
-deactivation of layers / bands, Golard et al. 2024, Sect. V, where the capacity is C = N_L x B, proportional to the
-active layers). N_TRX only changes the granularity: with the same per-unit values both ratios are unchanged (6 and
-24 are sensitivity variants). The per-unit ratios are those of a whole Golard cell, i.e. the shared parts (misc.
-front-end, baseband) are spread over the units: an approximation. It is NOT a massive MIMO model (64 antennas),
-which has a different power model (Lopez-Perez et al. 2022, eq. 5-8) and a rate that does not grow in proportion to
-the active antennas. P_sleep / P0 = 0.5 lies between sleep modes 2 and 3 of that survey (eq. 37: 0.69 and 0.29).
-
-Assumptions that are NOT in the data and must be stated whenever results are shown:
-  - a cell is one macro cell with the parameters of the chosen power model, whatever its traffic;
-  - cap_full and theta of each cell (the mapping from activity to load) are parameters, not measurements.
-
-Cost used to compare policies (percentages, like the weighted cost J of schedule_final_metrics.py):
-    J = lam * unmet_% + (1 - lam) * energy_%
-    unmet_%  = 100 * sum(unmet) / sum(y)
-    energy_% = 100 * (energy + switching) / energy of the always-on cell (every cell at level N_TRX)
-Both terms are expressed relative to a reference, so the absolute scale of the power model matters little.
+    cap_k  = cap_full * k / N_TRX  [a.u. of the activity index y]; level 0 keeps a residual capacity theta
+    unmet  = max(y - cap_k, 0); energy = power * step_h [Wh]
+    switching: raising the level by dk costs kappa_wh * dk / N_TRX [Wh], lowering it is free. kappa_wh is NOT
+    measured (energy_eval.py --wake_steps: default one minute at full power).
+Cost: J = lam * unmet_% + (1 - lam) * energy_%, unmet_% = 100 sum(unmet) / sum(y), energy_% = 100 (energy +
+switching) / energy of the always-on cell. Assumptions to state with every result: one macro site per cell, and
+cap_full / theta (the mapping from activity to load) are parameters, not measurements.
 """
 from dataclasses import dataclass
 
@@ -87,7 +58,8 @@ def describe(power, kappa_wh):
     """One-line sanity summary of a power model: full load, no load, asleep, and kappa as minutes of full power."""
     full, idle, sleep = (float(power.watts(power.n_trx, 1.0)), float(power.watts(power.n_trx, 0.0)),
                          float(power.watts(0, 0.0)))
-    return (f"{type(power).__name__}: cell at full load {full:.0f} W, at no load {idle:.0f} W ({100 * idle / full:.0f}%), "
+    kind = "ideal" if power.p0 == 0 and power.p_sleep == 0 else "realistic"
+    return (f"{kind} power model: cell at full load {full:.0f} W, at no load {idle:.0f} W ({100 * idle / full:.0f}%), "
             f"asleep {sleep:.0f} W ({100 * sleep / full:.0f}%); kappa {kappa_wh:g} Wh = {60 * kappa_wh / full:.1f} min "
             f"of full power")
 

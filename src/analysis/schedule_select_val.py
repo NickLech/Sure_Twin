@@ -1,42 +1,24 @@
 """
-Clean selection of horizon and window on the VAL split only (companion of schedule_final_metrics.py).
+What and why: chooses the forecast horizon and the high-coverage window using the VAL split only (blocked
+cross-validation, the test set is never loaded), because comparing them on the test set, as
+schedule_final_metrics.py does, would make the test numbers slightly optimistic.
 
-Why: horizon and window used to be compared on the test set, so the test numbers were slightly optimistic.
-Here the TEST SET IS NEVER LOADED: only the val split is used, in a blocked cross-validation.
+Results: results/final_metrics/selection_val/ - selection_val_folds.csv (unmet %, over-provisioning %, J of every
+approach, combination, fold and band), selection_val_summary.csv (mean / std of J over the folds) and
+selection_val.json (selected combination and reason); they show whether 10 min / 9-18 h is still the choice without
+the test set (it is: results/final_metrics/horizons_windows/README.md).
 
-Method
-    1. The val windows are cut into --n_folds contiguous blocks along the time axis.
-    2. Fold k: the block k is the SELECTION set; the margins are calibrated on the other blocks, leaving out the
-       windows closer than --gap_steps (default 144 = 24 h) to the selection block, so that calibration and
-       selection do not share neighbouring (correlated) windows.
-    3. For every (horizon, window) the same pipeline as schedule_final_metrics.py runs on every fold
-       (unmet %, over-provisioning %, weighted cost J = lam * unmet + (1 - lam) * overprov).
-    4. Per combination: mean and std of J of the proposal over the folds ("all hours").
+Run (from the repository root, on the cluster where MILAN_val links to the data):
+    python src/analysis/schedule_select_val.py         --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 
-Selection rule (fixed before looking at the results)
-    - "all hours" J is NOT comparable across windows (a wider window puts more hours at lam = 0.90, so it
-      looks cheaper for this reason only), so the choice is made in two stages:
-      1. horizon, at the reference window: lowest mean J "all hours";
-      2. window, at the selected horizon: judged on the two bands (J window and J other hours).
-    - a candidate replaces the reference (--ref_horizon, --ref_window) only if it is cheaper than the reference in
-      EVERY fold (for the window: in both bands); otherwise the difference is not distinguishable from noise
-      and the reference is kept.
-    - lam is the default of schedule_final_metrics.py (1 - eps in each period); it is not tuned here.
-
-Saved in --out_dir (default results/final_metrics/selection_val):
-    selection_val_folds.csv     J, unmet %, over-provisioning % of every approach, combination, fold and period
-    selection_val_summary.csv   mean / std over folds of J (all hours, window, other hours) per combination
-    selection_val.json          summary, selected combination and the reason
-
-Usage (from the repository root; the val data and runs are those of the calibration split of the other scripts):
-    python src/analysis/schedule_select_val.py \
-        --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-    python src/analysis/schedule_select_val.py --horizons 1 2 3 --windows 8-21 9-18 9-19 --n_folds 3
-
-Then, with the selected combination, the official numbers come from the test set, evaluated once:
-    python src/analysis/schedule_final_metrics.py --horizons <h> --windows <start>-<end> \
-        --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-(calibration = the whole val split.)
+Method: the val windows are cut into --n_folds contiguous blocks; in fold k block k is the selection set and the
+margins are calibrated on the other blocks, minus the windows within --gap_steps (24 h) of it, so that calibration
+and selection share no neighbouring windows. Each (horizon, window) runs the pipeline of schedule_final_metrics.py
+with its default lam (1 - eps per band).
+Rule, fixed before looking at the results: 1) horizon, at the reference window, by the lowest mean J "all hours";
+2) window, at that horizon, judged on the two bands separately (J "all hours" is not comparable across windows).
+A candidate replaces the reference (--ref_horizon, --ref_window) only if it is cheaper in EVERY fold (for the
+window: in both bands); otherwise the difference is not distinguishable from noise.
 """
 import argparse
 import csv
@@ -95,7 +77,7 @@ def beats(a, b):
     return bool(np.all(np.array(a) < np.array(b)))
 
 
-def choose(J, combos, ref, key):
+def choose(J, combos, ref):
     """J[(h, window)][period] = list of J per fold. Two stages, because "all hours" J is comparable across
     horizons (same window, same hours) but NOT across windows (a wider window puts more hours at lam = 0.90):
       1. horizon: at the reference window, the one with the lowest mean J "all hours"; it replaces the reference
@@ -138,7 +120,7 @@ def main():
         raise SystemExit("the reference (--ref_horizon, --ref_window) must be one of the tested combinations")
     os.makedirs(args.out_dir, exist_ok=True)
 
-    # the val split is used as "evaluation" of load_split (never the test one)
+    # the val split takes the place of the evaluation split: the test set is never read
     args.data, args.ckpts = args.val_data, args.val_ckpts
 
     fold_rows = []                                   # one row per (combination, fold, approach, period)
@@ -158,7 +140,7 @@ def main():
                     res = fm.run_one(cal, ev, args)
                 except SystemExit as e:
                     raise SystemExit(f"fold {k}, horizon {h * 10} min, window {w[0]:g}-{w[1]:g}: {e}")
-                cost = fm.weighted_cost(res, args)
+                cost = fm.weighted_cost(res, args.lam, args.lam_night)
                 for p in fm.PERIODS:
                     J[(h, w)][p].append(cost[sc.K_SCHED][p])
                 for n, per in res.items():
@@ -179,7 +161,7 @@ def main():
                            for i, s in enumerate(("mean", "std"))},
                         "J_all_hours_per_fold": J[c]["all hours"]})
 
-    selected, why = choose(J, combos, ref, label)
+    selected, why = choose(J, combos, ref)
     print(f"\nSelected: {label(selected)}  ({why})")
     print("Next step: evaluate the selected combination ONCE on the test set with schedule_final_metrics.py.")
 

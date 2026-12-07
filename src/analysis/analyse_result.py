@@ -1,15 +1,15 @@
 """
-Post-training accuracy analysis of the STID ensemble on MILAN (test split, original units).
+What and why: measures the accuracy of the 10-seed STID ensemble on the MILAN test split (MAE, RMSE, WAPE against
+two naive baselines, after sanity checks on the saved predictions), to show that the forecaster is sound before an
+upper bound is built on it; it is also the shared loader imported by the other analysis and plotting scripts.
 
-Prints sanity checks, then MAE / RMSE / WAPE for two naive baselines, every seed and the
-ensemble mean, and saves one summary figure.
+Results: printed tables and results/figures/accuracy/analysis.png (learning curves, MAE per horizon and per time of
+day, prediction vs truth, residuals), discussed in results/RESULTS_ANALYSIS.md sections 1-3: they show whether
+training converged and where the forecast errs.
 
-Also the shared loader of the other analysis and plotting scripts (imported by them).
-Run everything from the repository root:
-
-    python src/analysis/analyse_result.py
-    python src/analysis/analyse_result.py --logs "logs/out_*.log" --ckpts "checkpoints/STID_MILAN/seed*/*"
-    python src/analysis/analyse_result.py --exclude 858 808   # needs cell_ids.npy or the raw csv
+Run (from the repository root):
+    python src/analysis/analyse_result.py [--ckpts "checkpoints/STID_MILAN/seed*/*"] [--logs "logs/out_*.log"]
+    python src/analysis/analyse_result.py --exclude 858 808     # needs cell_ids.npy or the raw csv
 """
 
 import argparse
@@ -124,6 +124,7 @@ def fix_misplaced_last_batch(targets, preds, true, tol=1e-2):
     it overwrites earlier windows and leaves garbage at the end. The bad windows then
     form two equal blocks (head = overwritten, tail = garbage). The real content of the
     tail sits in the head block: move it back and drop the lost head windows.
+    The current runs are not affected (709 of 709 windows); kept as a guard for new runs.
     Returns targets, preds, true restricted to the valid windows, and the kept-window mask.
     """
     keep = np.ones(true.shape[0], dtype=bool)
@@ -196,6 +197,7 @@ def clock_axis(ax, x, tod0, dow0):
 
 
 def plot_learning_curves(ax, pattern):
+    """Train loss and val MAE per epoch, one colour per seed, parsed from the SLURM logs."""
     files = sorted(glob.glob(pattern))
     if not files:
         print(f"[warning] no log files match: {pattern}")

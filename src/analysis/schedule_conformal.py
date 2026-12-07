@@ -1,34 +1,20 @@
 """
-Time-of-day schedule for the conformal upper bound ("conformal by level"):
-by default 90 % coverage (eps 0.10) between 08:00 and 21:00, 75 % (eps 0.25) in the other hours.
+What and why: builds the ADOPTED upper bound, the forecast plus a conformal margin calibrated separately per
+predicted-level decile and per time band (90 % coverage in the 9-18 h window, 75 % outside), because a margin
+calibrated on the whole day and only switched by hour misses its target in the busy hours; the other scripts
+(final metrics, val selection, energy) import its options, calibration and bounds.
 
-How it works
-  The period of a window is the clock time of the step being FORECAST. The margin is calibrated
-  separately per period and per predicted-level decile (a "Mondrian" conformal split), using only
-  the val residuals of that period:
-        bound = prediction + margin[period(t), decile(prediction)]
-  The target coverage then holds (marginally) INSIDE each period. Calibrating on the whole day and
-  only switching eps by hour would not, because residuals differ across hours; that variant is
-  printed too, for comparison.
+Results: printed coverage and margin per band for four approaches (fixed 90 %, fixed 75 %, scheduled calibrated
+per period = the proposal, scheduled calibrated on the whole day) and two figures in results/figures/schedule/:
+schedule_summary.png (coverage and margin per clock hour, margin table) shows that only per-period calibration
+meets the target in each band; schedule_busiest.png shows truth, forecast and bound on the busiest cells.
 
-Compared on the test set (ORIGINAL scale [a.u.]):
-    fixed 90 %                         always 90 %
-    fixed 75 %                         always 75 %
-    scheduled, calibrated per period   the proposal
-    scheduled, calibrated on all day   same switch, margins from the whole-day residuals
-
-Saved (default paths, created if missing):
-    results/figures/schedule/schedule_summary.png   coverage and margin per clock hour + margin table
-    results/figures/schedule/schedule_busiest.png   busiest cells: true (blue), prediction (orange),
-                                                    scheduled bound (red); grey = low-coverage hours
-
-Usage (from the repository root):
+Run (from the repository root; --horizon is 1-based, 1 = 10 min ahead):
     python src/analysis/schedule_conformal.py --horizon 1 \
         --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-    python src/analysis/schedule_conformal.py --day_eps 0.10 --night_eps 0.25 --day_start 9 --day_end 18
 
---horizon is 1-based (1 = 10 min ahead, 3 = 30 min).
-Needs analyse_result.py and conformal_eval.py (same folder).
+Bound: prediction + margin[band of the FORECAST step, decile of the prediction] ("Mondrian" conformal split); the
+target coverage then holds marginally inside each band. Values in original units [a.u.].
 """
 import argparse
 from pathlib import Path
@@ -39,7 +25,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from analyse_result import STEP_H, STEPS_PER_DAY, clock_axis
-from conformal_eval import N_BINS, conf_q, load_split, subset
+from conformal_eval import N_BINS, conf_q, load_cal_ev  # load_cal_ev re-exported: other scripts call sc.load_cal_ev
 
 C_TRUE, C_PRED, C_UP = "tab:blue", "tab:orange", "tab:red"
 K_SCHED = "scheduled, calibrated per period"
@@ -47,7 +33,7 @@ K_SCHED_ALL = "scheduled, calibrated on all day"
 
 
 def parse_args(argv=None):
-    """Command-line options (argv=None reads sys.argv; schedule_final_metrics.py passes its own)."""
+    """Command-line options (argv=None reads sys.argv; the scripts that import this one pass their own)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpts", default="checkpoints/STID_MILAN/seed*/*", help="runs of the EVALUATION split (test)")
     ap.add_argument("--data", default="datasets/MILAN", help="dataset of the EVALUATION split (test)")
@@ -61,8 +47,8 @@ def parse_args(argv=None):
     ap.add_argument("--csv", default="milan_raw.csv")
     ap.add_argument("--day_eps", type=float, default=0.10, help="violation rate inside the window (0.10 = 90%%)")
     ap.add_argument("--night_eps", type=float, default=0.25, help="violation rate outside it (0.25 = 75%%)")
-    ap.add_argument("--day_start", type=float, default=8.0, help="start of the high-coverage window, hour of day")
-    ap.add_argument("--day_end", type=float, default=21.0, help="end of the window (exclusive), hour of day")
+    ap.add_argument("--day_start", type=float, default=9.0, help="start of the high-coverage window, hour of day (adopted 9)")
+    ap.add_argument("--day_end", type=float, default=18.0, help="end of the window (exclusive), hour of day (adopted 18)")
     ap.add_argument("--n_busy", type=int, default=5, help="cells in schedule_busiest.png")
     ap.add_argument("--start", type=int, default=0, help="first time step of the busiest plot")
     ap.add_argument("--length", type=int, default=None, help="number of time steps (default: all)")
@@ -133,22 +119,6 @@ def to_full(v, idx, n):
     full = np.full(n, np.nan)
     full[idx] = v
     return full
-
-
-def load_cal_ev(args):
-    """Calibration and evaluation splits (separate val split, or the fallback split of the test)."""
-    ev = load_split(args.data, args.ckpts, args, "evaluation")
-    if args.cal_data:
-        if not args.cal_ckpts:
-            raise SystemExit("--cal_data needs --cal_ckpts")
-        cal = load_split(args.cal_data, args.cal_ckpts, args, "calibration")
-        if cal["members"] != ev["members"]:
-            raise SystemExit("different number of members between calibration and evaluation")
-    else:
-        cut = int(ev["pred"].shape[0] * args.cal_frac)
-        cal, ev = subset(ev, slice(0, cut)), subset(ev, slice(cut, ev["pred"].shape[0]))
-        print(f"FALLBACK: calibration = first {args.cal_frac:.0%} of test, evaluation = the rest")
-    return cal, ev
 
 
 def prepare(path):
