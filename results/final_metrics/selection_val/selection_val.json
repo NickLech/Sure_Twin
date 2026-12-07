@@ -1,0 +1,148 @@
+{
+  "n_folds": 3,
+  "gap_steps": 144,
+  "eps_window": 0.1,
+  "eps_outside": 0.25,
+  "lam_window": 0.9,
+  "lam_outside": 0.75,
+  "reference": "10 min, 9-18 h",
+  "selected": "10 min, 9-18 h",
+  "reason": "horizon 10 min is the cheapest at the reference window; no window cheaper than 9-18 in every fold in both bands: reference kept",
+  "summary": [
+    {
+      "horizon_min": 10,
+      "window": "8-21",
+      "J_all_hours_mean": 3.630108197375954,
+      "J_all_hours_std": 0.16969259110858925,
+      "J_window_mean": 3.046575255304097,
+      "J_window_std": 0.2634537708066533,
+      "J_other_hours_mean": 4.848124645013653,
+      "J_other_hours_std": 0.12062905567003289,
+      "J_all_hours_per_fold": [
+        3.445049908675375,
+        3.590317896620357,
+        3.854956786832132
+      ]
+    },
+    {
+      "horizon_min": 10,
+      "window": "9-18",
+      "J_all_hours_mean": 3.9310414778290865,
+      "J_all_hours_std": 0.2213258375197222,
+      "J_window_mean": 2.9798459541995235,
+      "J_window_std": 0.32409738141156774,
+      "J_other_hours_mean": 4.819668842085057,
+      "J_other_hours_std": 0.1349239706173923,
+      "J_all_hours_per_fold": [
+        3.665764596780556,
+        3.9198090671826487,
+        4.207550769524055
+      ]
+    },
+    {
+      "horizon_min": 10,
+      "window": "9-19",
+      "J_all_hours_mean": 3.849123178142539,
+      "J_all_hours_std": 0.20109875148987563,
+      "J_window_mean": 2.989426164448451,
+      "J_window_std": 0.29621370688380505,
+      "J_other_hours_mean": 4.8474257998286925,
+      "J_other_hours_std": 0.14052171219474896,
+      "J_all_hours_per_fold": [
+        3.6185231531544213,
+        3.820274714637751,
+        4.108571666635443
+      ]
+    },
+    {
+      "horizon_min": 20,
+      "window": "8-21",
+      "J_all_hours_mean": 3.9170688210593716,
+      "J_all_hours_std": 0.217419488440402,
+      "J_window_mean": 3.2814930988300564,
+      "J_window_std": 0.3031309430739491,
+      "J_other_hours_mean": 5.242224755157182,
+      "J_other_hours_std": 0.18301056703342958,
+      "J_all_hours_per_fold": [
+        3.670680499005518,
+        3.8809631170607926,
+        4.199562847111803
+      ]
+    },
+    {
+      "horizon_min": 20,
+      "window": "9-18",
+      "J_all_hours_mean": 4.238194675803172,
+      "J_all_hours_std": 0.2735840246899377,
+      "J_window_mean": 3.214704231325307,
+      "J_window_std": 0.3684841102352844,
+      "J_other_hours_mean": 5.1915320164132135,
+      "J_other_hours_std": 0.18301508301828392,
+      "J_all_hours_per_fold": [
+        3.905831714975971,
+        4.232843434700003,
+        4.57590887773354
+      ]
+    },
+    {
+      "horizon_min": 20,
+      "window": "9-19",
+      "J_all_hours_mean": 4.150696301492134,
+      "J_all_hours_std": 0.2529623035621444,
+      "J_window_mean": 3.2193527163315765,
+      "J_window_std": 0.3368310593054076,
+      "J_other_hours_mean": 5.230201204477975,
+      "J_other_hours_std": 0.1970820771687118,
+      "J_all_hours_per_fold": [
+        3.8536710935626335,
+        4.126533169101057,
+        4.4718846418127125
+      ]
+    },
+    {
+      "horizon_min": 30,
+      "window": "8-21",
+      "J_all_hours_mean": 4.0492503537141715,
+      "J_all_hours_std": 0.2510057494763807,
+      "J_window_mean": 3.3788809497452803,
+      "J_window_std": 0.3295326830049624,
+      "J_other_hours_mean": 5.444654074872929,
+      "J_other_hours_std": 0.2258981900463926,
+      "J_all_hours_per_fold": [
+        3.7581294500241667,
+        4.01890658735695,
+        4.370715023761398
+      ]
+    },
+    {
+      "horizon_min": 30,
+      "window": "9-18",
+      "J_all_hours_mean": 4.380077488709396,
+      "J_all_hours_std": 0.309408108442749,
+      "J_window_mean": 3.315706363827028,
+      "J_window_std": 0.39631081714094785,
+      "J_other_hours_mean": 5.368704859586408,
+      "J_other_hours_std": 0.21485790306108454,
+      "J_all_hours_per_fold": [
+        3.9988865754991894,
+        4.384607950972047,
+        4.756737939656951
+      ]
+    },
+    {
+      "horizon_min": 30,
+      "window": "9-19",
+      "J_all_hours_mean": 4.289701077272295,
+      "J_all_hours_std": 0.28808480798007824,
+      "J_window_mean": 3.317040136738031,
+      "J_window_std": 0.36429087139859195,
+      "J_other_hours_mean": 5.41432757257143,
+      "J_other_hours_std": 0.23148074514465894,
+      "J_all_hours_per_fold": [
+        3.9449895012202845,
+        4.2739884418849545,
+        4.6501252887116475
+      ]
+    }
+  ]
+}
