@@ -1,0 +1,661 @@
+% =====================================================================
+% Sure_Twin paper - DRAFT SKELETON
+% Template: IEEEtran conference (conference_101719.tex).
+% Numbers: results/RESULTS_ANALYSIS.md as of 12 Dec 2026. Every number has a
+% "% source:" comment naming the CSV (paths relative to results/) that holds
+% it; the CSVs next to the figures are written by the analysis scripts.
+% All numbers were checked against these CSVs on 12 Dec 2026 (cluster run of
+% that day); re-check them after any new run. Red [TODO: ...] marks open
+% items.
+% Figures: 4 PNGs used as they are in the repository (upload them to the
+% Overleaf root); a "% file:" comment names the repository path and script.
+% Tables only where no figure shows the numbers (Tables I and II).
+% Under every table a grey [Source: ...] note names the CSV, the rows and the
+% columns that fill it, when only part of the file is needed.
+% Remove \todo / \figplaceholder / \srcnote definitions before submission.
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+
+
+% \srcnote{text}: where the numbers of a table come from (grey, under the table)
+\newcommand{\srcnote}[1]{\par\smallskip
+  \parbox{\linewidth}{\raggedright\scriptsize\textcolor{gray}{[Source: #1]}}}
+
+% ---------------- notation ------------------------------------------
+\newcommand{\yhat}{\hat{y}}
+\newcommand{\Unmet}{\mathrm{Unmet}}
+\newcommand{\Over}{\mathrm{Over}}
+
+\begin{document}
+
+\title{
+{\fontsize{22}{19}\selectfont
+\textbf{S}ustainable \textbf{U}ncertainty-aware
+\textbf{R}esource \& \textbf{E}nergy \textbf{T}win}\\
+\textbf{SURE-Twin}
+}
+
+\author{
+\IEEEauthorblockN{Niccolò Lechthaler}
+\IEEEauthorblockA{
+University of Trento\\
+Trento, Italy
+}
+\and
+\IEEEauthorblockN{Alessandro Casagrande}
+\IEEEauthorblockA{
+University of Trento\\
+Trento, Italy\\
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Switching off part of the radio units of a base station at low load saves energy, but the decision must be taken before the traffic arrives: if the estimate is too low, traffic is left unserved. A point forecast is not a safe input for this decision, because it provides neither a guarantee on coverage nor a reliable estimate of its own error. We present SURE-Twin, which turns a lightweight spatio-temporal forecaster into a calibrated upper bound on the traffic of every cell. A split conformal margin, calibrated on the validation split for each predicted-level decile and each of two time periods, yields bounds that cover the true traffic in 90\,\% of cases during business hours and 75\,\% at night. The bound determines the proportion of each cell that remains active, while a linear power model converts these decisions into energy consumption. On the Milan dataset (2500 cells, 10-minute steps) the declared coverage holds on unseen data across activity levels, hours and days. Our goal is not to save energy but to give a lightweight forecaster a guaranteed coverage at no loss of efficiency, with a single parameter that trades a little extra energy for less unmet traffic.
+\end{abstract}
+
+\begin{IEEEkeywords}
+base-station sleep control, traffic forecasting, conformal prediction, uncertainty quantification, energy efficiency, digital twin
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+The radio access network accounts for most of the energy consumed by a mobile network, and a base station draws a large share of its full-load power even when it carries no traffic \cite{lopez2022survey}. Since traffic
+follows a strong daily cycle, a natural way to save energy is to put part of the hardware to sleep when the load is low and to wake it up before the load returns \cite{lopez2022survey}.
+
+The difficulty is that the decision is taken \emph{before} the traffic
+arrives. If too few units are active, part of the traffic cannot be served
+and the quality of service (QoS) degrades; if too many are active, energy is
+wasted. Forecast-driven sleep control \cite{wu2021deepbsc} addresses this by
+predicting the traffic with a deep model. However, what the controller needs
+is not the expected traffic but an \emph{upper bound} that is exceeded with a
+known, small probability. A point forecast does not provide it: even an
+accurate forecaster aims at the centre of the traffic distribution and gives
+no guarantee on how often the true traffic exceeds it (Section~\ref{sec:results}).
+% source: figures/conformal/conformal_eval_h10.csv (point: coverage 0.52;
+% gaussian ensemble: 0.57/0.58/0.60)
+
+We propose SURE-Twin (Sustainable Uncertainty-aware Resource and Energy Twin),
+which wraps a lightweight spatio-temporal forecaster, STID
+\cite{shao2022stid}, in a split conformal margin. The margin is calibrated on held-out
+data separately for each decile of the predicted level and for two periods of the day. The resulting bound is the input
+of a digital twin of the base-station grid that decides, every ten minutes,
+how many units of each cell stay active. Our contributions are:
+\begin{enumerate}
+  \item a per-cell upper bound on traffic, obtained by calibrating a split
+  conformal margin separately for each decile of the predicted level, whose
+  coverage is declared in advance;
+  \item a time-of-day coverage schedule, calibrated separately for business
+  hours and night, that spends coverage where QoS matters: it keeps the
+  unmet traffic of a high constant target during the day and roughly halves
+  its over-provisioning at night.
+\end{enumerate}
+An energy study shows that the bound does not use less energy than the
+plain forecast at the same unmet traffic: its value is a verified coverage
+guarantee and a single parameter that sets the trade-off between energy and
+unmet traffic.
+
+Section~\ref{sec:related} reviews related work, Section~\ref{sec:model}
+defines the system model, Section~\ref{sec:method} the method,
+Section~\ref{sec:setup} the setup, Section~\ref{sec:results} the results and
+Section~\ref{sec:discussion} the limits.
+
+% =====================================================================
+\section{Related Work}\label{sec:related}
+% =====================================================================
+\textit{Base-station sleep control.} López-Pérez \textit{et al.}
+\cite{lopez2022survey} survey the energy-saving features of the 5G radio
+access network. Sleep modes switch hardware off for minimum durations that
+range from tens of microseconds to one second: deeper modes save more power
+but take longer to wake up. Carrier shutdown switches component carriers off
+for minutes to hours, which is the time scale of the decisions studied here.
+The survey also notes that frequent switching shortens the life of the
+hardware. DeepBSC \cite{wu2021deepbsc} controls base-station sleep on the
+same Milan data: a spatio-temporal traffic forecaster feeds a deep
+reinforcement learning agent that sets each of 100 base stations active or
+asleep every 30 minutes, with a cost made of energy, a queueing-delay QoS
+term and a penalty for switching a station back on. The controller relies on
+a point forecast and does not bound how often traffic is left unserved. Its
+savings are measured against its own cost and baselines, with binary sleep
+and 100 base stations, so they cannot be compared with our results.
+
+\textit{Power models.} The EARTH project \cite{earth2011d23} models the
+supply power of a base station as linear in its load, with a fixed no-load
+term for every transceiver chain. The survey \cite{lopez2022survey} uses the
+same form for base stations without massive MIMO, and a different model for
+massive MIMO, where one more antenna adds little power and the rate does not
+grow in proportion to the active antennas. Golard \textit{et al.}
+\cite{golard2024power} build a parametric model of multi-band 4G and 5G
+sites from on-site measurements and the datasheets of more than 100 devices.
+In their model the capacity is proportional to the active layers, and power
+is saved by deactivating layers or bands; we use it to set the ratios
+between no-load, sleep and full-load power.
+
+\textit{Forecasting and uncertainty.} The Milan dataset of the Telecom
+Italia Big Data Challenge \cite{barlacchi2015milan} records city-scale
+cellular activity on a regular grid. STID \cite{shao2022stid} is a
+lightweight spatio-temporal forecaster built on spatial and temporal
+identity embeddings and a multilayer perceptron; we train it with the
+BasicTS framework \cite{shao2025exploring}. Split conformal prediction turns any point predictor into a
+prediction interval with finite-sample marginal coverage, under
+exchangeability; its Mondrian form calibrates separately
+within groups of the data and gives coverage within each group. We use it
+because it needs no retraining of the forecaster.
+
+% =====================================================================
+\section{System Model and Problem Statement}\label{sec:model}
+% =====================================================================
+\subsection{Data}
+We use the Milan grid of November 2013 \cite{barlacchi2015milan}: $N=2500$
+cells ($50\times50$ squares) and 10-minute steps. The target $y_{t,c}$ of
+cell $c$ at step $t$ is an activity index that sums SMS, calls and Internet
+activity; it is expressed in arbitrary units (a.u.) and is neither bytes nor
+power.
+% source: figures/conformal/conformal_eval_days_h10.csv (evaluation/all, mean_activity_au)
+The series is split chronologically into 60\,\% training, 20\,\% validation
+(val) and 20\,\% test.
+
+\subsection{Cell, capacity and power model}
+Each cell is modelled as one macro site with $K=12$ units that can be put to
+sleep independently: 3 sectors $\times$ 4 carriers or TRX chains, as in the
+3-sector 4T4R LTE site of \cite{golard2024power}. Switching units off
+corresponds to carrier shutdown \cite{lopez2022survey} and to the layer and
+band deactivation of \cite{golard2024power}. A level $k\in\{1,\dots,K\}$ is
+the number of active units; the cell is never completely off, so that
+coverage is preserved. The capacity of level $k$ is $$C_{k,c}=C_c\,k/K$$
+It is proportional to the active units as the capacity of \cite{golard2024power}
+is proportional to the active layers, where $C_c$ is the maximum activity of
+cell $c$ on the val split. The supply power follows the linear form of
+EARTH \cite{earth2011d23}, which \cite{lopez2022survey} also adopts for base
+stations without massive MIMO:
+\begin{equation}
+  P(k,\rho)=k\,(P_0+\Delta_p P_{\max}\,\rho)+(K-k)\,P_{\mathrm{sleep}},
+  \label{eq:power}
+\end{equation}
+where $\rho=\min(1,\,y/C_{k,c})$ is the load of the active units.
+$P_{\max}=20$\,W and $\Delta_p=4.7$ are the EARTH macro values
+\cite{earth2011d23}. $P_0=80$\,W and $P_{\mathrm{sleep}}=40$\,W set the
+no-load and sleep power to 46\,\% and 23\,\% of the full-load power of a
+unit (174\,W, 2.1\,kW for the whole site): these are the ratios we
+recomputed from the measured model of \cite{golard2024power} for its 4T4R
+LTE configuration. The resulting sleep power, half of the no-load power,
+lies between sleep modes 2 and 3 of \cite{lopez2022survey}, a conservative
+value for decisions taken every ten minutes. None of
+\cite{lopez2022survey,golard2024power,wu2021deepbsc} gives the energy of a
+wake-up, and \cite{lopez2022survey} reports activation times well below one
+second. We therefore charge the woken units one minute at full power, a
+conservative assumption that we vary in Section~\ref{sec:energy}.
+
+\subsection{Decision rule and metrics}
+Given an estimate $u_{t,c}$ of the traffic (either the forecast or the
+bound), the controller keeps the lowest level whose capacity covers it,
+$k_{t,c}=\min\{k: C_{k,c}\ge u_{t,c}\}$, and the highest level if none does.
+We evaluate an estimate with three metrics:
+\begin{align}
+  \mathrm{Cov}&=\frac{1}{|\mathcal{T}|\,N}\sum_{t,c}\mathbf{1}[\,y_{t,c}\le u_{t,c}\,],\\
+  \Unmet&=\frac{\sum_{t,c}\max(y_{t,c}-u_{t,c},0)}{\sum_{t,c}y_{t,c}},\\
+  \Over&=\frac{\sum_{t,c}\max(u_{t,c}-y_{t,c},0)}{\sum_{t,c}y_{t,c}}.
+\end{align}
+In the energy study, unmet traffic is computed against the capacity of the
+chosen level instead of $u_{t,c}$, and energy is reported as a percentage of
+the energy of the cell with all units always on, switching included. We
+always report unmet traffic and over-provisioning (or energy) separately,
+without weighting them, because their relative cost is an operator choice.
+
+The problem is to build $u_{t,c}$ such that
+$\Pr(y_{t,c}\le u_{t,c})\ge1-\varepsilon$ for a chosen $\varepsilon$, with
+as little over-provisioning as possible.
+
+% =====================================================================
+\section{Method}\label{sec:method}
+% =====================================================================
+\subsection{Point forecaster}
+We train STID \cite{shao2022stid} in BasicTS \cite{shao2025exploring} with 144
+input steps (24\,h) and 12 output steps (2\,h), with time-of-day and
+day-of-week embeddings. We train 10 models with different seeds and use
+the ensemble mean $\yhat$ as the point forecast. Unless stated otherwise,
+results refer to the first output step (10\,min ahead).
+
+\subsection{Split conformal margin per predicted level}
+The calibration set is obtained by running the \emph{same} 10 checkpoints on
+the val split, so that calibration and test share models and normalisation.
+The val split is not used to fit the weights, but it drives early stopping,
+so it is not fully independent of the model (Section~\ref{sec:discussion}).
+Since we need a one-sided upper bound, the conformity score is the signed
+residual $r_i=y_i-\yhat_i$. The calibration points are partitioned into
+$B=10$ bins by the deciles of $\yhat$ on the calibration set, and for each
+bin $b$ with $n_b$ points the margin is the finite-sample conformal quantile
+\begin{equation}
+  q_b(\varepsilon)=r^{(b)}_{(\lceil (n_b+1)(1-\varepsilon)\rceil)},
+  \qquad
+  u_{t,c}=\yhat_{t,c}+q_{b(\yhat_{t,c})}(\varepsilon),
+  \label{eq:conformal}
+\end{equation}
+where $r^{(b)}_{(j)}$ is the $j$-th smallest residual of bin $b$ and
+$b(\yhat)$ is the bin of a new forecast. Under exchangeability this gives
+coverage at least $1-\varepsilon$ within each bin.
+
+We bin by predicted level because the scale of the residuals grows with the
+level: a single global margin is too wide for quiet cells and too narrow for
+busy ones. Bins are defined on the forecast, not on the truth, so they are
+available at decision time. We also considered normalising the residuals by
+the ensemble spread, but within a level decile the Spearman correlation
+between spread and absolute error is only 0.11: the spread mostly encodes
+the level itself, which the bins already capture.
+% source: figures/conformal/conformal_eval_deciles_h10.csv (spearman_spread_abs_err)
+
+\subsection{Time-of-day coverage schedule}
+QoS matters most in business hours, while the night carries little traffic
+and is where sleeping units save most. We therefore set two targets: inside
+the window $\mathcal{W}=$ 9--18\,h we use $\varepsilon_{\mathcal{W}}=0.10$
+(90\,\% coverage), outside it $\varepsilon_{\bar{\mathcal{W}}}=0.25$
+(75\,\% coverage). The decile boundaries are those of the whole calibration
+set, and the margins of \eqref{eq:conformal} are calibrated separately for
+each (period, level bin) pair, using only the calibration points of that
+period, so that each period receives its own target. The horizon and the
+window are selected on val data only (Section~\ref{sec:setup}). In the energy study a single parameter $\varepsilon$ sets both targets: the miscoverage is $\varepsilon$ inside the window
+and $2.5\,\varepsilon$ outside, keeping the ratio $0.25/0.10=2.5$ of the
+adopted schedule. Sweeping $\varepsilon$ traces the trade-off between energy
+and unmet traffic; $\varepsilon=0.10$ gives the adopted 90\,\%\,/\,75\,\%
+schedule and was fixed before the energy evaluation.
+
+\subsection{Oracle}
+As a reference, an oracle that knows the true traffic chooses, for each
+cell, the level sequence that minimises energy $+\,\lambda\cdot$unmet
+traffic, by dynamic programming with the wake-up cost included. The weight
+$\lambda$ sets how much unmet traffic costs relative to energy: a small
+$\lambda$ saves energy and leaves traffic unserved, a large one serves
+almost all traffic. Sweeping $\lambda$ gives the oracle's energy versus
+unmet-traffic frontier; no causal policy on the same levels can lie below
+it.
+% =====================================================================
+\section{Experimental Setup}\label{sec:setup}
+% =====================================================================
+By training the models, we verified that the pipeline is
+consistent: the inverse normalisation reproduces the raw test data up to
+float32 rounding (maximum error $5\cdot10^{-4}$), the normalised MAE
+recomputed by our scripts equals the one reported by BasicTS for every seed,
+and all 709 windows and 2500 cells are evaluated.
+% source: figures/accuracy/analysis_checks.csv (max error, windows, cells,
+% normalised MAE ours vs BasicTS)
+
+\textit{Baselines.} For accuracy we compare with the last observed value and
+a seasonal naive forecast (value 24\,h earlier). For the bound we compare the
+point forecast, a Gaussian ensemble bound $\yhat+z_{1-\varepsilon}\sigma$,
+with $\sigma$ the ensemble standard deviation, a global conformal margin, a
+conformal margin normalised by the ensemble spread (globally and by level),
+and constant margins at 90\,\% and 75\,\% coverage all day. In the energy
+study we compare the always-on cell, the forecast used directly as $u$, the
+proposed bound swept over $\varepsilon$, and the oracle.
+
+\textit{Selection without the test set.} The forecast horizon (10, 20 or
+30\,min) and the window (8--21, 9--18 or 9--19\,h) were first compared on the
+test split and then selected again using val data only, split into folds,
+without loading the test set; both procedures give the same choice.
+
+% =====================================================================
+\section{Results}\label{sec:results}
+% =====================================================================
+\subsection{Forecast accuracy}
+% source: figures/accuracy/analysis.csv (MAE_au, WAPE of last value, seasonal
+% naive (24h), ensemble mean and seeds; MAE_10min_au and MAE_120min_au for
+% the 19 / 51 % gains)
+Over all 12 horizons the STID ensemble has an MAE of 16.32\,a.u.\ (WAPE
+0.105), against 27.04 for the last observed value and 28.61 for the
+seasonal naive forecast, i.e.\ about 40\,\% lower. The gain increases with the horizon, going from 16.70\,a.u. to 13.59\,a.u. (approximately 19\%) at 10\,min and from 36.96\,a.u. to 18.00\,a.u. (approximately 51\%) at 120\,min, relative to the last value. (Fig.~\ref{fig:accuracy}b). The ten seeds converge to nearly
+the same validation error (Fig.~\ref{fig:accuracy}a) The seeds make nearly the
+same errors, which already suggests that their spread carries little
+information about the error. The forecast follows the daily cycle of busy
+and quiet cells alike (Fig.~\ref{fig:accuracy}d), and its error is three to
+four times larger during the day than at night
+(Fig.~\ref{fig:accuracy}e), when QoS matters most.
+
+\begin{figure*}[t]
+\centering
+% file: results/figures/accuracy/analysis.png (src/analysis/analyse_result.py)
+\includegraphics[width=\textwidth]{analysis.png}
+\caption{Point forecast on the test split. Top, from left: (a) normalised
+training loss (dashed) and val MAE (solid) of the 10 seeds; (b) MAE per
+horizon of the ensemble and of the two naive baselines; (c) forecast against
+truth at 10\,min. Bottom, from left: (d) truth and forecast of the busiest,
+a median and a quiet cell over the test days; (e) MAE by time of day at
+10\,min; (f) histogram of the residuals at 10\,min (forecast minus truth):
+centred, but with a long negative tail, i.e.\ traffic spikes are
+under-estimated.}
+\label{fig:accuracy}
+\end{figure*}
+
+\subsection{The forecast is not an upper bound}
+% source: figures/accuracy/analysis_checks.csv (mean +/- 1.645 std: 17 %;
+% mean residual at 10 min: -1.95 a.u.); figures/conformal/conformal_eval_h10.csv
+Despite its accuracy, the forecast covers the true traffic in only 52\,\% of
+the cases (Table~\ref{tab:conformal}). Forecast and truth lie close to the
+diagonal (Fig.~\ref{fig:accuracy}c), but the residuals are skewed, with a
+mean of $-2$\,a.u.\ and a long negative tail (Fig.~\ref{fig:accuracy}f):
+spikes are under-estimated. The ensemble spread is far too small to correct
+this: the band $\yhat\pm1.645\,\sigma$ covers 17\,\% of the data instead of
+90\,\%, and the one-sided Gaussian bound covers 57, 58 and 60\,\% at targets
+of 90, 95 and 99\,\%. A margin calibrated on data not used for training is
+therefore required.
+
+\subsection{Conformal margin by predicted level}
+% source: figures/conformal/conformal_eval_h10.csv (coverage, margin_au,
+% level_decile_cov_min/max; "Conformal / spread" = global spread variant)
+
+% generated by src/analysis/conformal_table.py from conformal_eval_h10.csv; do not edit by hand
+\begin{table}[t]
+\caption{Upper bounds at 10\,min on the test split, over
+the 10 predicted-level deciles}
+\label{tab:conformal}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llcccc}
+\toprule
+Target & Method & Coverage & \multicolumn{2}{c}{Margin} & Coverage by level\\
+\cmidrule(lr){4-5}
+ & & & [a.u.] & [\%] & (min--max)\\
+\midrule
+any & Point forecast & 0.518 & 0.0 & 0 & 0.508--0.525 \\
+\midrule
+\multirow{4}{*}{90\,\%} & Gaussian ensemble & 0.566 & 1.6 & 1 & 0.553--0.590 \\
+ & Conformal, global & 0.917 & 23.5 & 15 & 0.666--0.999 \\
+ & Conformal / spread & 0.915 & 32.6 & 21 & 0.900--0.926 \\
+ & \textbf{Conformal, by level} & 0.918 & 27.4 & 18 & \textbf{0.905--0.924} \\
+\midrule
+\multirow{4}{*}{95\,\%} & Gaussian ensemble & 0.578 & 2.0 & 1 & 0.563--0.606 \\
+ & Conformal, global & 0.961 & 49.1 & 32 & 0.782--1.000 \\
+ & Conformal / spread & 0.961 & 52.0 & 33 & 0.952--0.967 \\
+ & \textbf{Conformal, by level} & 0.963 & 41.6 & 27 & \textbf{0.956--0.965} \\
+\midrule
+\multirow{4}{*}{99\,\%} & Gaussian ensemble & 0.601 & 2.9 & 2 & 0.582--0.631 \\
+ & Conformal, global & 0.993 & 144.0 & 93 & 0.947--1.000 \\
+ & Conformal / spread & 0.993 & 116.6 & 75 & 0.992--0.994 \\
+ & \textbf{Conformal, by level} & 0.993 & 85.6 & 55 & \textbf{0.992--0.995} \\
+\bottomrule
+\end{tabular}
+
+\srcnote{\texttt{results/figures/conformal/conformal\_eval\_h10.csv} (18 rows =
+3 targets $\times$ 6 methods). Rows used: target 0.9, 0.95, 0.99 of point (no
+margin), gaussian ensemble (uncalibrated), conformal global, conformal /
+spread, conformal by level; the method ``conformal by level / spread'' is
+left out. Columns: coverage and margin\_au (one value per target);
+level\_decile\_cov\_min/max from the 0.9 rows only. The 4h\_block and day
+columns are quoted in the text, not in the table.}
+\end{table}
+
+Table~\ref{tab:conformal} compares the bounds. All conformal variants reach
+the target on average, which shows that calibration transfers from val to
+test; coverage is on target or slightly above, the safe direction, because
+the val split is about 10\,\% harder than the test split (normalised MAE
+0.30 against 0.27).
+% source: figures/conformal/conformal_eval_days_h10.csv (calibration/all and
+% evaluation/all, MAE_norm_all_horizons)
+
+The average hides large differences. The global margin covers almost all
+cases at low levels and only 67\,\% in the highest decile, i.e.\ on the
+busiest cells, which matter most for QoS. The margin by level keeps the
+coverage between 0.905 and 0.924 in every decile, between 0.906 and 0.941 in
+every 4-hour block of the day and between 0.912 and 0.926 on every test day,
+Saturday included.
+% source: figures/conformal/conformal_eval_h10.csv (4h_block_cov_*, day_cov_*);
+% per decile: figures/conformal/conformal_eval_deciles_h10.csv
+It is also cheaper at high targets: 41.6 against 49.1\,a.u.\ at 95\,\% and
+85.6 against 144.0\,a.u.\ at 99\,\%, because it does not spend margin on
+quiet cells. Normalising by the spread costs more margin without improving
+coverage.
+
+The price of safety grows quickly with the target: the margin by level is
+18, 27 and 55\,\% of the mean activity at 90, 95 and 99\,\%, a consequence of
+the heavy tail of the errors. At a 30-minute horizon the margin is about
+12\,\% larger.
+% source: figures/conformal/conformal_eval_h10.csv vs conformal_eval_h30.csv
+% (margin_au, conformal by level; run conformal_eval.py --horizon 3)
+
+\subsection{Time-of-day schedule}
+% source: figures/schedule/schedule_summary.csv (coverage per period, mean
+% margin -31 % vs fixed 90 %: margin_au, all hours), schedule_summary_hourly.csv,
+% schedule_summary_days.csv; the energy CSV (coverage_window/outside_%) agrees
+With the schedule, coverage is 0.919 inside the window and 0.771 outside,
+on target in each period. It stays on target in every clock hour of the
+window (0.908--0.928) and on every test day: between 0.911 and 0.931 inside
+the window and between 0.764 and 0.779 outside it. A single whole-day margin
+table per target, switched by hour, gives almost the same coverage on our
+data (0.912 and 0.778); we keep the per-period calibration because it makes
+the guarantee hold by construction in each period.
+
+\begin{figure*}[t]
+\centering
+% file: results/final_metrics/horizons_windows/schedule_final_metrics_h10_w9-18.png
+% (src/analysis/schedule_final_metrics.py); values in
+% schedule_final_metrics_h10_w9-18.csv (same folder)
+\includegraphics[width=\textwidth]{schedule_final_metrics_h10_w9-18.png}
+\caption{Bounds at 10\,min with window 9--18\,h, in \% of the true activity
+of each time band (test split). Centre: unmet traffic; right:
+over-provisioning. Inside 9--18\,h the scheduled bound leaves the unmet
+traffic of the constant 90\,\% margin; outside it has the over-provisioning
+of the constant 75\,\% margin. The left panel averages the two costs with
+equal weights and is shown for reference only: we report the two costs
+separately.}
+\label{fig:schedule}
+\end{figure*}
+
+% source: final_metrics/horizons_windows/schedule_final_metrics_h10_w9-18.csv
+% (unmet_% and overprov_% per approach and period)
+Fig.~\ref{fig:schedule} shows the effect on the two costs. Inside the window
+the scheduled bound leaves the same unmet traffic as a constant 90\,\%
+margin (1.06 against 1.09\,\%); outside it, it has the same
+over-provisioning as a constant 75\,\% margin (9.08 against 9.21\,\%). With
+respect to a 90\,\% margin all day, it halves night-time over-provisioning
+(9.08 against 18.68\,\%) and reduces the mean margin by 31\,\%. The plain
+forecast has the least over-provisioning (3.75\,\% over the day) but leaves
+5.00\,\% of the traffic unserved over the day and 4.85\,\% inside the
+window: 2.7 and 4.6 times more than the scheduled bound.
+
+\begin{figure*}[t]
+\centering
+% file: results/final_metrics/selection_val/selection_val.png
+% (src/analysis/schedule_select_val.py); data in selection_val.csv (same folder)
+\includegraphics[width=\textwidth]{selection_val.png}
+\caption{Selection of horizon and window on val folds only, without the
+test split (scheduled bound, all hours; bar: mean over folds; whisker: fold
+range; black edge: the selected 10\,min and 9--18\,h). Centre: unmet
+traffic; right: over-provisioning; left: their equal-weight average, for
+reference only.}
+\label{fig:selection}
+\end{figure*}
+
+% source: final_metrics/horizons_windows/schedule_final_metrics_h*_w*.csv (test),
+% final_metrics/selection_val/selection_val.csv (val folds)
+The 10-minute horizon is better than 20 and 30\,min on both costs, for every
+window and in every val fold (Fig.~\ref{fig:selection}). The window is a
+trade-off: a wider window leaves less traffic unserved and over-provisions
+more, so 9--18\,h is a policy choice rather than an optimum. The same
+comparison on the test split gives the same horizon and the same ranking of
+the windows.
+
+\subsection{Energy}\label{sec:energy}
+% source: costs/energy/energy_adopted.csv (energy_%, unmet_%,
+% coverage_window/outside_%, optimum_energy_same_unmet_%, wakeups_day) and the
+% row "always on" of costs/energy/energy_policies.csv
+\begin{figure}[t]
+\centering
+% file: results/costs/energy/energy_frontier_h10.png (src/analysis/energy_eval.py);
+% data in energy_policies.csv, energy_optimal.csv, energy_adopted.csv
+\includegraphics[width=\columnwidth]{energy_frontier_h10.png}
+\caption{Energy against unmet traffic at 10\,min, with levels 1--12 (the
+cell is never switched off completely). The forecast (orange diamond) lies
+on the frontier of the proposal swept over $\varepsilon$ (red); the red
+diamond is the adopted $\varepsilon=0.10$, the star the always-on cell.
+The gap to the oracle (black) is due to forecast error.}
+\label{fig:frontier}
+\end{figure}
+
+Fig.~\ref{fig:frontier} reports the energy study. Using the forecast
+directly, the cells consume 77.5\,\% of the always-on energy and leave
+2.27\,\% of the traffic unserved. At the adopted point $\varepsilon=0.10$,
+the bound consumes 79.7\,\% and leaves 0.91\,\% unserved: 2.1 extra energy
+points cut the unmet traffic by 60\,\%. Its coverage is 0.92 in 9--18\,h and
+0.77 in the other hours, against 0.52 for the forecast in both.
+
+The forecast lies almost on the frontier traced by the bound when
+$\varepsilon$ is swept: at the same energy as the forecast
+($\varepsilon=0.28$) the bound leaves 2.38\,\% unserved, about 5\,\% more
+than the forecast (2.27\,\%), and the gap stays between 5 and 7\,\% in every
+variant of Table~\ref{tab:sensitivity}. The bound therefore does not save
+energy with respect to the forecast and costs it little efficiency. What it
+adds is control and a guarantee: the operator
+chooses the point on the frontier through $\varepsilon$, and the declared
+coverage holds across activity levels. In the window, the mean per-cell
+coverage is between 90 and 93\,\% in every activity decile with the bound,
+and about 50\,\% in every decile with the forecast, which has no parameter
+to change it.
+% source: costs/energy/energy_cell_coverage.csv (decile*_mean_cov_%)
+
+At the same unmet traffic the oracle consumes 70.1\,\% (forecast) and
+74.2\,\% (bound), so both policies achieve 75--80\,\% of the oracle's
+saving. The remaining gap is due to forecast error, which no margin can
+remove. The forecast leaves less traffic unserved here (2.27\,\%) than when
+its value is compared directly with the traffic (5.0\,\%,
+Fig.~\ref{fig:schedule}) because levels are rounded up to whole units, which
+adds an implicit headroom. The bound wakes units slightly more often (14.9
+against 13.2 wake-ups per cell and day).
+
+% generated by src/analysis/energy_table.py from energy_sensitivity.csv; do not edit by hand
+\begin{table}[t]
+\caption{Sensitivity of the energy study (10\,min, test split). Energy in \% of the always-on cell, with
+the extra points of the proposal ($\varepsilon=0.10$) in brackets; unmet traffic in \% of the total
+activity. Iso-$E$: unmet traffic of the proposal swept over $\varepsilon$ to the energy of the forecast.
+The wake-up and power variants change only the energy, not the decisions.}
+\label{tab:sensitivity}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{2}{c}{Energy [\%]} & \multicolumn{3}{c}{Unmet traffic [\%]}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Variant & Forecast & Proposal & Forecast & Proposal & Iso-$E$\\
+\midrule
+\textbf{Base} & 77.5 & 79.7 (+2.1) & 2.27 & 0.91 & 2.38 \\
+\midrule
+Capacity headroom 1.2 & 74.4 & 76.3 (+1.8) & 2.02 & 0.81 & 2.12 \\
+Capacity headroom 1.5 & 71.0 & 72.5 (+1.5) & 1.74 & 0.70 & 1.83 \\
+\midrule
+No wake-up cost & 77.4 & 79.5 (+2.1) & 2.27 & 0.91 & 2.37 \\
+Wake-up cost 10\,min & 78.6 & 80.9 (+2.3) & 2.27 & 0.91 & 2.42 \\
+\midrule
+6 units & 79.3 & 81.2 (+2.0) & 1.40 & 0.59 & 1.48 \\
+24 units & 76.5 & 78.8 (+2.3) & 3.17 & 1.22 & 3.32 \\
+\midrule
+EARTH power values & 78.8 & 80.7 (+1.9) & 2.27 & 0.91 & 2.40 \\
+Deeper sleep (24\,W) & 68.8 & 71.6 (+2.8) & 2.27 & 0.91 & 2.40 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+
+Table~\ref{tab:sensitivity} varies the assumptions of the energy model. The
+variants follow the literature. The EARTH power values ($P_0=130$\,W,
+$P_{\mathrm{sleep}}=75$\,W) are the macro values of \cite{earth2011d23},
+with no-load and sleep shares of 58\,\% and 33\,\%. The deeper sleep
+corresponds to sleep mode 3 of \cite{lopez2022survey}, at 29\,\% of the
+no-load power. The two wake-up variants bracket the wake-up energy that no
+source reports, and the 6 and 24 units bracket the size of the site. The
+ratios that \cite{golard2024power} measures for other configurations (2T2R:
+54\,\% and 33\,\%; 8T8R 5G NR: 47\,\% and 27\,\%) lie between the base case
+and the EARTH values. In every variant the bound costs 1.5 to 2.8 extra
+energy points and leaves 58--62\,\% less traffic unserved than the forecast,
+so the conclusion does not depend on the chosen parameters. The absolute
+energy depends mostly on the gap between idle and sleep power, ranging from
+68.8\,\% with deeper sleep to 79.3\,\% with 6 units for the forecast.
+
+% =====================================================================
+\section{Discussion and Limitations}\label{sec:discussion}
+% =====================================================================
+% source: figures/conformal/busiest_levels.csv (0.81-0.90 at 95 %; mean
+% activity of the busiest cell 1532), figures/schedule/schedule_busiest.csv
+% (0.57-0.76 in 9-18 h, 0.72-0.77 other hours),
+% figures/conformal/conformal_eval_deciles_h10.csv (decile 9: from 403, mean 700),
+% costs/energy/energy_cell_coverage.csv (p10 85.6 %, 8.3 % of cells)
+\textit{Marginal, not per-cell guarantee.} Coverage is guaranteed over all
+cells of a level bin together, not for each cell. The busiest cells are
+under-covered: the five busiest cells reach 0.81--0.90 at a 95\,\% target,
+and 0.57--0.76 in 9--18\,h with the schedule, while outside the window they
+are close to their 75\,\% target (0.72--0.77): the shortfall is concentrated
+in business hours. In the energy study the 10th percentile of per-cell
+coverage in the window is 85.6\,\%, and 8.3\,\% of the cells are more than 5
+points below the 90\,\% target. The highest decile holds every forecast
+above 403 a.u.\ (mean 700 a.u.), so it mixes moderately busy cells with the
+busiest ones, whose mean activity reaches 1532 a.u.; finer bins or per-cell
+calibration would address this at the cost of fewer calibration points.
+
+\textit{Exchangeability and calibration data.} Conformal guarantees assume
+exchangeable data, which time series satisfy only
+approximately. The val split also drives early stopping, so it is not fully
+independent of the model. In our data the val split is harder than the test
+split, which makes the bound conservative; a shift in the opposite direction
+would reduce coverage, and a recalibration of the margin on recent data
+would then be needed.
+
+\textit{Short test period.} The test covers about five days without holidays
+or special events, and windows and cells are correlated, so the effective
+sample size is smaller than the number of data points.
+
+\textit{Modelled energy.} Energy is the output of a model: activity is taken
+as proportional to load, capacity is sized on the val peak of each cell, the
+power ratios depend on the site configuration \cite{golard2024power}, and
+the wake-up energy is assumed because none of our sources reports it. The
+model does not count the wear that frequent switching causes to the hardware
+\cite{lopez2022survey}. Only the 10-minute horizon was evaluated, and the
+cell is never switched off completely.
+
+% =====================================================================
+\section{Conclusion}
+% =====================================================================
+SURE Twin turns a lightweight traffic forecaster into a calibrated upper
+bound for base-station sleep control. A conformal margin calibrated per
+predicted level and per period of the day gives a coverage that is declared
+in advance, verified on unseen data and uniform across activity levels,
+hours and days, and the time-of-day schedule spends that coverage where QoS
+matters. In the energy study the bound does not save energy with respect to
+the forecast at equal unmet traffic, but it exposes the trade-off through a
+single parameter: about two energy points buy a 60\,\% reduction of unmet
+traffic. Future work includes risk control on the unmet traffic itself
+instead of coverage, margins that adapt to the input and to distribution
+shift, per-cell guarantees, a longer test period, and the integration of the
+bound in the full digital twin with complete on/off switching.
+
+
+% ---------------------------------------------------------------------
+% References. Claims cite only the sources read and listed in
+% docs/LITERATURE.md (lopez2022survey, wu2021deepbsc, golard2024power,
+% earth2011d23). The other entries are the dataset, forecaster and framework
+% we use (barlacchi2015milan, shao2022stid, shao2025exploring). Details to be
+% verified before submission. Consider moving to a .bib file with \bibliographystyle{IEEEtran}.
+% ---------------------------------------------------------------------
+\begin{thebibliography}{00}
+\bibitem{lopez2022survey} D. L\'opez-P\'erez, A. De Domenico, N. Piovesan, G. Xinli, H. Bao, S. Qitao, and M. Debbah, ``A survey on 5G radio access network energy efficiency: Massive MIMO, lean carrier design, sleep modes, and machine learning,'' \textit{IEEE Commun. Surveys Tuts.}, vol. 24, no. 1, pp. 653--697, 2022, doi: 10.1109/COMST.2022.3142532.
+\bibitem{wu2021deepbsc} Q. Wu, X. Chen, Z. Zhou, L. Chen, and J. Zhang, ``Deep reinforcement learning with spatio-temporal traffic forecasting for data-driven base station sleep control,'' arXiv:2101.08391, 2021.
+\bibitem{shao2022stid} Z. Shao, Z. Zhang, F. Wang, W. Wei, and Y. Xu, ``Spatial-temporal identity: A simple yet effective baseline for multivariate time series forecasting,'' in \textit{Proc. ACM CIKM}, 2022.
+\bibitem{shao2025exploring} Z. Shao, F. Wang, Y. Xu, W. Wei, C. Yu, Z. Zhang, D. Yao, T. Sun, G. Jin, X. Cao, G. Cong, C. S. Jensen, and X. Cheng, ``Exploring Progress in Multivariate Time Series Forecasting: Comprehensive Benchmarking and Heterogeneity Analysis,'' \textit{IEEE Transactions on Knowledge and Data Engineering}, vol. 37, no. 1, pp. 291--305, 2025, doi: 10.1109/TKDE.2024.3484454.
+
+\bibitem{barlacchi2015milan} G. Barlacchi \textit{et al.}, ``A multi-source dataset of urban life in the city of Milan and the Province of Trentino,'' \textit{Scientific Data}, vol. 2, 150055, 2015.
+\bibitem{earth2011d23} G. Auer \textit{et al.}, ``Energy efficiency analysis of the reference systems, areas of improvements and target breakdown,'' INFSO-ICT-247733 EARTH, Deliverable D2.3, 2011.
+\bibitem{golard2024power} L. Golard, Y. Agram, F. Rottenberg, F. Quitin, D. Bol, and J. Louveaux, ``A Parametric Power Model of Multi-Band Sub-6 GHz Cellular Base Stations Using On-Site Measurements,'' in \textit{Proceedings of the 2024 IEEE 35th International Symposium on Personal, Indoor and Mobile Radio Communications (PIMRC)}, pp. 1--7, 2024, doi: 10.1109/PIMRC59610.2024.10817448.
+\end{thebibliography}
+
+\end{document}
