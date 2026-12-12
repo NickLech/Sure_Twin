@@ -105,12 +105,12 @@ Data: [schedule_final_metrics_h10_w9-18.csv](final_metrics/horizons_windows/sche
 
 *How to read it:*
 - *(a) Coverage per clock hour. Red (proposal) follows the dotted target: about 0.91 - 0.93 in 9-18 h, about 0.75 - 0.83 outside (highest at 3-6 h, about 0.745 at the lowest hour).*
-- *(a-b) Grey dashed = a single whole-day margin table per target, switched by hour. On this data it is almost on top of red (difference about 0.01). Calibrating per period is kept because it makes the guarantee hold by construction in each period, not because it changes the result here.*
+- *(a-b) Grey dashed = a single whole-day margin table per target, switched by hour. On this data it is almost on top of red: 0.912 / 0.778 against 0.919 / 0.771 (window / other hours). Calibrating per period is kept because it makes the guarantee hold by construction in each period, not because it changes the result here.*
 - *(b) Mean margin per hour: the schedule pays the 90% margin only in the window.*
 - *(c) Margin table used by the schedule, per predicted-level decile.*
-- *(d) Coverage per test day of the proposal, window and other hours.*
+- *(d) Coverage per test day of the proposal: 0.911 - 0.931 in 9-18 h and 0.764 - 0.779 in the other hours, Saturday included. Every day is at or above its target.*
 
-Data: [schedule_summary_hourly.csv](figures/schedule/schedule_summary_hourly.csv) (a-b), [schedule_summary_margins.csv](figures/schedule/schedule_summary_margins.csv) (c), [schedule_summary_days.csv](figures/schedule/schedule_summary_days.csv) (d, every approach). Panel (d) and these CSVs are new: the per-day range will be quoted here after the next cluster run.
+Data: [schedule_summary_hourly.csv](figures/schedule/schedule_summary_hourly.csv) (a-b), [schedule_summary_margins.csv](figures/schedule/schedule_summary_margins.csv) (c), [schedule_summary_days.csv](figures/schedule/schedule_summary_days.csv) (d, every approach).
 
 **Horizon and window** (details in [horizons_windows/README.md](final_metrics/horizons_windows/README.md)):
 - **10 min beats 20 and 30 min** on both unmet and over-provisioning, for every window and in every val fold.

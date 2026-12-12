@@ -71,14 +71,15 @@ TRAIN=$(sbatch --parsable scripts/slurm/run_train.sh)
 sbatch --dependency=afterok:$TRAIN scripts/slurm/run_eval.sh val
 mkdir -p logs && mv out_*.log eval_*.log logs/
 
-# analysis (CAL = --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*")
+# analysis (bash array: keeps the quotes, so each script receives the glob, not 10 expanded paths)
+CAL=(--cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*")
 python src/analysis/analyse_result.py
-python src/analysis/conformal_eval.py --horizon 1 CAL
-python src/analysis/conformal_eval.py --horizon 3 CAL          # 30-min table, for the margin growth with the horizon
-python src/analysis/schedule_conformal.py --horizon 1 CAL
-python src/analysis/schedule_final_metrics.py CAL
+python src/analysis/conformal_eval.py --horizon 1 "${CAL[@]}"
+python src/analysis/conformal_eval.py --horizon 3 "${CAL[@]}"   # 30-min table, for the margin growth with the horizon
+python src/analysis/schedule_conformal.py --horizon 1 "${CAL[@]}"
+python src/analysis/schedule_final_metrics.py "${CAL[@]}"
 python src/analysis/schedule_select_val.py --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
-python src/analysis/energy_eval.py --horizon 1 --sensitivity CAL
+python src/analysis/energy_eval.py --horizon 1 --sensitivity "${CAL[@]}"
 ```
 
 - `--horizon` is 1-based: 1 = 10 min.
@@ -86,4 +87,4 @@ python src/analysis/energy_eval.py --horizon 1 --sensitivity CAL
 - Check after training: `analyse_result.py` must print `709 of 709` windows and `2500 of 2500` cells.
 - Every script writes, next to each figure, a CSV with the numbers quoted in [RESULTS_ANALYSIS.md](results/RESULTS_ANALYSIS.md) (same name, or same prefix plus `_hourly`, `_days`, ...).
 
-Figures: `src/plotting/*.py` (same `CAL` arguments), output in `results/figures/`. `busiest_levels.py` and `decile_representation.py` also write a CSV and back numbers in section 4.
+Figures: `src/plotting/*.py` (same `"${CAL[@]}"` arguments), output in `results/figures/`. `busiest_levels.py` and `decile_representation.py` also write a CSV and back numbers in section 4.
