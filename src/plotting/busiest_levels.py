@@ -3,7 +3,8 @@ Draws the conformal-by-level bound at several target coverages (70-95 %) on the 
 the marginal guarantee: these cells stay below target at every level.
 
 Results: overall coverage per level (printed); results/figures/conformal/busiest_levels.png (one panel per cell: truth,
-forecast, one bound per level with the coverage of that cell). RESULTS_ANALYSIS.md section 4.
+forecast, one bound per level with the coverage of that cell) and, next to it, busiest_levels.csv (coverage of each
+plotted cell and of all cells, per target). RESULTS_ANALYSIS.md section 4.
 
 Run: python src/plotting/busiest_levels.py --horizon 1 [--levels 0.95 0.90] [--n_busy 5] \
          --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
@@ -18,7 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
-from analyse_result import clock_axis
+from analyse_result import clock_axis, save_csv
 from conformal_eval import add_common_args, level_bound, load_cal_ev, time_axis
 
 C_TRUE, C_PRED = "tab:blue", "tab:orange"
@@ -77,6 +78,12 @@ def plot(cal, ev, args):
         print(f"  target {lev:.0%}: {(ev['truth'] <= bounds[lev]).mean():.3f}")
     print(f"cells plotted (column index, busiest first): {cells}")
     print(f"Saved {args.out}")
+    rows = [{"rank": "all cells", "column": "", "mean_activity_au": ev["truth"].mean(),
+             **{f"coverage_{lev:.0%}": (ev["truth"] <= bounds[lev]).mean() for lev in levels}}]
+    for j, c in enumerate(cells):
+        rows.append({"rank": j + 1, "column": c, "mean_activity_au": ev["truth"][:, c].mean(),
+                     **{f"coverage_{lev:.0%}": (ev["truth"][:, c] <= bounds[lev][:, c]).mean() for lev in levels}})
+    save_csv(rows, Path(args.out).with_suffix(".csv"), digits=4)
 
 
 def main():

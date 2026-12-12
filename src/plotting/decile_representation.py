@@ -2,8 +2,9 @@
 Shows one cell per activity decile (deciles of the mean activity on val; default the busiest cell of each) with truth,
 STID forecast and the conformal-by-level bound, to show what the bound looks like from quiet to busy cells.
 
-Results: MAE and coverage of each plotted cell over the whole test (printed);
-results/figures/conformal/decile_representation.png (10 panels, first 3 days by default). RESULTS_ANALYSIS.md section 4.
+Results: results/figures/conformal/decile_representation.png (10 panels, first 3 days by default) and, next to it,
+decile_representation.csv (mean activity, MAE and coverage of each plotted cell over the whole test, plus all cells).
+RESULTS_ANALYSIS.md section 4.
 
 Run: python src/plotting/decile_representation.py --horizon 1 [--level 0.95] [--pick last|median|first] \
          --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
@@ -18,7 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
-from analyse_result import clock_axis
+from analyse_result import clock_axis, save_csv
 from conformal_eval import N_BINS, add_common_args, level_bound, load_cal_ev, time_axis
 
 C_TRUE, C_PRED, C_BOUND = "tab:blue", "tab:orange", "tab:red"
@@ -79,10 +80,16 @@ def plot(cal, ev, args):
 
     print(f"overall test coverage (all cells): {(ev['truth'] <= up).mean():.3f} (target {args.level:.2f})")
     print(f"{'decile':>6s} {'col':>5s} {'mean act.':>10s} {'MAE':>8s} {'coverage':>9s}")
+    rows = [{"decile": "all cells", "column": "", "mean_activity_au": ev["truth"].mean(),
+             "MAE_au": np.abs(ev["truth"] - ev["pred"]).mean(), "coverage": (ev["truth"] <= up).mean(),
+             "target": args.level}]
     for g, c in enumerate(cells):
-        print(f"{g:6d} {c:5d} {ev['truth'][:, c].mean():10.1f} {np.abs(ev['truth'][:, c] - ev['pred'][:, c]).mean():8.2f} "
-              f"{cell_cov[c]:9.3f}")
+        mae = np.abs(ev["truth"][:, c] - ev["pred"][:, c]).mean()
+        print(f"{g:6d} {c:5d} {ev['truth'][:, c].mean():10.1f} {mae:8.2f} {cell_cov[c]:9.3f}")
+        rows.append({"decile": g, "column": c, "mean_activity_au": ev["truth"][:, c].mean(), "MAE_au": mae,
+                     "coverage": cell_cov[c], "target": args.level})
     print(f"Saved {args.out}")
+    save_csv(rows, Path(args.out).with_suffix(".csv"), digits=4)
 
 
 def main():

@@ -3,13 +3,15 @@ Checks the saved predictions and measures the accuracy of the 10-seed STID ensem
 against last value and seasonal naive), to show the forecaster is sound before a bound is built on it. It is also the
 shared loader of the other analysis and plotting scripts.
 
-Results: sanity checks and accuracy table (printed); results/figures/accuracy/analysis.png (learning curves, MAE per
-horizon and per time of day, prediction vs truth, residuals). RESULTS_ANALYSIS.md sections 1-3.
+Results: results/figures/accuracy/analysis.png (learning curves, MAE per horizon and per time of day, prediction vs
+truth, residuals) and, next to it, analysis.csv (MAE / RMSE / WAPE of every model, all horizons and per horizon) and
+analysis_checks.csv (sanity checks, BasicTS cross-check, ensemble spread diagnostics). RESULTS_ANALYSIS.md sections 1-3.
 
 Run: python src/analysis/analyse_result.py      [--exclude 858 808: needs datasets/MILAN/cell_ids.npy or milan_raw.csv]
 """
 
 import argparse
+import csv
 import glob
 import json
 import re
@@ -127,6 +129,20 @@ def fix_misplaced_last_batch(targets, preds, true, tol=1e-2):
     return targets[keep], preds[:, keep], true[keep], keep
 
 
+def save_csv(rows, path, digits=None):
+    """Write a list of dicts as CSV (columns in order of first appearance); floats rounded to `digits` if given."""
+    def fmt(v):
+        if digits is not None and isinstance(v, (float, np.floating)):
+            return round(float(v), digits)
+        return v
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
+        w.writeheader()
+        w.writerows({k: fmt(v) for k, v in r.items()} for r in rows)
+    print(f"Saved {path}")
+
+
 def metrics(pred, true):
     err = pred - true
     return {
@@ -137,17 +153,22 @@ def metrics(pred, true):
 
 
 def cross_check_with_basicts(run_dirs, preds, true, std):
-    """Compare our normalised MAE with test_metrics.json of BasicTS."""
+    """Compare our normalised MAE (all horizons) with test_metrics.json of BasicTS.
+    Returns [{"run", "mae_norm", "mae_norm_basicts"}] (BasicTS value NaN if its file is missing)."""
     print("\n[check] normalized MAE: recomputed vs BasicTS test_metrics.json")
+    out = []
     for d, p in zip(run_dirs, preds):
+        mine = float(np.abs((p - true) / std).mean())
         f = Path(d) / "test_metrics.json"
-        if not f.is_file():
-            print(f"  {Path(d).parent.name}: test_metrics.json not found")
-            continue
-        with open(f) as fh:
-            ref = json.load(fh)["overall"]["MAE"]
-        mine = np.abs((p - true) / std).mean()
-        print(f"  {Path(d).parent.name}: {mine:.4f} vs {ref:.4f} (should agree within ~1%)")
+        if f.is_file():
+            with open(f) as fh:
+                ref = float(json.load(fh)["overall"]["MAE"])
+            print(f"  {Path(d).parent.name}: {mine:.4f} vs {ref:.4f} (should agree within ~1%)")
+        else:
+            ref = float("nan")
+            print(f"  {Path(d).parent.name}: {mine:.4f} (test_metrics.json not found)")
+        out.append({"run": Path(d).parent.name, "mae_norm": mine, "mae_norm_basicts": ref})
+    return out
 
 
 def clock_axis(ax, x, tod0, dow0):
@@ -220,13 +241,21 @@ def main():
     print(f"[check] max |targets - raw test| = {np.abs(targets - true).max():.4g} (should be ~0)")
     targets, preds, true, keep = fix_misplaced_last_batch(targets, preds, true)
     S = true.shape[0]
-    print(f"[check] windows evaluated: {S} of {S_all}; "
-          f"max |targets - raw test| = {np.abs(targets - true).max():.4g}")
+    max_err = float(np.abs(targets - true).max())
+    print(f"[check] windows evaluated: {S} of {S_all}; max |targets - raw test| = {max_err:.4g}")
 
-    cross_check_with_basicts(run_dirs, preds, true, std)
+    basicts = cross_check_with_basicts(run_dirs, preds, true, std)
     cols = kept_columns(args, N)
     true, preds = true[..., cols], preds[..., cols]
     print(f"[check] cells evaluated: {len(cols)} of {N}")
+    checks = [
+        {"check": "max |targets - raw test| [a.u.]", "value": max_err, "expected": "~0 (float32 rounding)"},
+        {"check": "windows evaluated", "value": S, "expected": S_all},
+        {"check": "cells evaluated", "value": len(cols), "expected": N},
+    ]
+    for b in basicts:
+        checks.append({"check": f"normalised MAE, {b['run']} (ours)", "value": b["mae_norm"],
+                       "expected": b["mae_norm_basicts"]})
     N = len(cols)
 
     last = np.repeat(win[:, cols, IN - 1][keep][:, None, :], OUT, axis=1)        # last observed value
@@ -240,9 +269,13 @@ def main():
         rows["ensemble mean"] = ens_mean
 
     print(f"\n{'model':24s}{'MAE':>10s}{'RMSE':>10s}{'WAPE':>10s}   (original scale: MAE, RMSE in a.u.; WAPE dimensionless)")
+    acc = []
     for name, p in rows.items():
         m = metrics(p, true)
         print(f"{name:24s}{m['MAE']:10.3f}{m['RMSE']:10.3f}{m['WAPE']:10.3f}")
+        row = {"model": name, "MAE_au": m["MAE"], "RMSE_au": m["RMSE"], "WAPE": m["WAPE"]}
+        row.update({f"MAE_{(h + 1) * 10}min_au": v for h, v in enumerate(np.abs(p - true).mean((0, 2)))})
+        acc.append(row)
 
     if len(preds) > 1:                                   # is the ensemble spread informative about the error?
         err = np.abs(ens_mean - true)
@@ -250,6 +283,9 @@ def main():
         cov = (err <= 1.645 * ens_std).mean()
         print(f"\n[ensemble] corr(std, |err|) = {corr:.3f} (>0 = spread is informative)")
         print(f"[ensemble] coverage of mean +/- 1.645 std = {cov:.3f} (nominal 0.90)")
+        checks += [{"check": "ensemble: Pearson corr(std, |error|), all horizons", "value": corr, "expected": "> 0"},
+                   {"check": "ensemble: coverage of mean +/- 1.645 std, all horizons", "value": cov,
+                    "expected": 0.90}]
 
     best = ens_mean if len(preds) > 1 else preds[0]
     fig, ax = plt.subplots(2, 3, figsize=(20, 9))
@@ -293,6 +329,8 @@ def main():
     ax[1, 1].set_xticklabels([f"{s * 10 // 60:02d}:00" for s in range(0, STEPS_PER_DAY, 18)])
 
     res_all = (best[:, 0] - true[:, 0]).ravel()
+    checks.append({"check": "mean residual pred - true at 10 min [a.u.]", "value": res_all.mean(),
+                   "expected": "~0 (< 0 = under-estimation)"})
     ax[1, 2].hist(res_all[idx], bins=100)     # same subsample as the scatter
     ax[1, 2].set(title=f"residuals h=1 (mean over all values = {res_all.mean():.2f} a.u.)",
                  xlabel="pred - true [a.u.]")
@@ -301,6 +339,9 @@ def main():
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.out, dpi=130)
     print(f"\nSaved {args.out}")
+    base = Path(args.out).with_suffix("")
+    save_csv(acc, f"{base}.csv", digits=4)
+    save_csv(checks, f"{base}_checks.csv", digits=6)
 
 
 if __name__ == "__main__":

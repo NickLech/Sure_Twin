@@ -1,11 +1,18 @@
 """
 Builds the ADOPTED bound: forecast + conformal margin per (time band, predicted-level decile), 90 % coverage in the
-9-18 h window and 75 % outside. Calibrating per band is needed because one whole-day margin switched by hour misses the
-target in the busy hours. The other scripts import its options, Calib, build_bounds and load_cal_ev.
+9-18 h window and 75 % outside. Calibrating per band makes the conformal guarantee hold by construction inside each
+band; the figure also shows a whole-day table switched by hour, for comparison. The other scripts import its options,
+Calib, build_bounds and load_cal_ev.
 
-Results: coverage and margin per band of fixed 90 %, fixed 75 %, scheduled per period (proposal) and scheduled on the
-whole day (printed); results/figures/schedule/schedule_summary.png (coverage and margin per clock hour, margin table)
-and schedule_busiest.png (truth, forecast, bound on the busiest cells). RESULTS_ANALYSIS.md section 5.
+Results: results/figures/schedule/schedule_summary.png (coverage and margin per clock hour, margin table, coverage per
+test day of the proposal) and schedule_busiest.png (truth, forecast, bound on the busiest cells). Next to them:
+  schedule_summary.csv          coverage and margin of fixed 90 %, fixed 75 %, scheduled per period (proposal) and
+                                scheduled on the whole day: all hours / window / other hours
+  schedule_summary_hourly.csv   coverage and margin per clock hour (panels a-b)
+  schedule_summary_margins.csv  margin table per predicted-level decile (panel c)
+  schedule_summary_days.csv     coverage per test day: all hours / window / other hours (panel d)
+  schedule_busiest.csv          coverage of the busiest cells in the window and in the other hours
+RESULTS_ANALYSIS.md section 5.
 
 Run: python src/analysis/schedule_conformal.py --horizon 1 \
          --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
@@ -18,8 +25,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from analyse_result import STEPS_PER_DAY, clock_axis
-from conformal_eval import N_BINS, add_common_args, conf_q, load_cal_ev, time_axis  # noqa: F401  (sc.load_cal_ev)
+from analyse_result import STEPS_PER_DAY, WEEKDAYS, clock_axis, save_csv
+from conformal_eval import (MIN_DAY_WINDOWS, N_BINS, add_common_args, conf_q, load_cal_ev,  # noqa: F401  (sc.load_cal_ev)
+                            time_axis)
 
 C_TRUE, C_PRED, C_UP = "tab:blue", "tab:orange", "tab:red"
 K_SCHED = "scheduled, calibrated per period"
@@ -124,8 +132,41 @@ def report(c, ev, bounds, keys, args):
     print(f"\nscheduled vs {keys[0]}: mean margin {100 * (sched[0]['margin'] / hi[0]['margin'] - 1):+.1f}% overall, "
           f"{100 * (sched[2]['margin'] / hi[2]['margin'] - 1):+.1f}% in the other hours "
           f"(coverage there {sched[2]['cover']:.3f} instead of {hi[2]['cover']:.3f})")
-    print("per-period calibration should give cover ~ target inside each band; 'calibrated on all day' does not.")
+    print("per-period calibration gives the target inside each band by construction; compare 'calibrated on all day'.")
     return res
+
+
+def csv_path(fig_path, suffix=""):
+    """CSV next to a figure: <figure name><suffix>.csv."""
+    p = Path(fig_path)
+    return p.with_name(f"{p.stem}{suffix}.csv")
+
+
+def save_report(res, keys, args):
+    """schedule_summary.csv: one row per approach and period (the table printed by report)."""
+    targets = {keys[0]: (1 - args.day_eps,) * 3, keys[1]: (1 - args.night_eps,) * 3}
+    sched_t = (None, 1 - args.day_eps, 1 - args.night_eps)
+    periods = ("all hours", f"{args.day_start:g}-{args.day_end:g} h", "other hours")
+    rows = []
+    for k, per in res.items():
+        for i, (pname, st) in enumerate(zip(periods, per)):
+            rows.append({"approach": k, "period": pname, "target": targets.get(k, sched_t)[i],
+                         "coverage": st["cover"], "margin_au": st["margin"],
+                         "margin_%_of_mean_activity": st["marg_pct"]})
+    save_csv(rows, csv_path(args.out), digits=4)
+
+
+def per_day(up, ev, day_rows):
+    """Coverage per test day: (day index, weekday, windows, partial, all hours, window, other hours)."""
+    days = np.unique(ev["day"])
+    out = []
+    for d in days:
+        m = ev["day"] == d
+        ok = ev["truth"][m] <= up[m]
+        w = day_rows[m]
+        out.append((int(d - days[0]), WEEKDAYS[int(ev["dow"][m][0])], int(m.sum()), bool(m.sum() < MIN_DAY_WINDOWS),
+                    ok.mean(), ok[w].mean() if w.any() else np.nan, ok[~w].mean() if (~w).any() else np.nan))
+    return out
 
 
 def hourly(up, ev):
@@ -143,7 +184,7 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     hrs = np.arange(24)
     target = np.where(in_window(hrs * (STEPS_PER_DAY // 24), args.day_start, args.day_end),
                       1 - args.day_eps, 1 - args.night_eps)
-    fig, axes = plt.subplots(1, 3, figsize=(19, 5.5))
+    fig, axes = plt.subplots(1, 4, figsize=(25, 5.5))
 
     ax = axes[0]
     ax.step(np.append(hrs, 24), np.append(target, target[-1]), where="post", color="k", ls=":", lw=1.5,
@@ -180,6 +221,22 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
 
+    ax = axes[3]                                             # coverage per test day of the proposal
+    days = per_day(bounds[K_SCHED], ev, c.day_e[:, 0])
+    xd = np.arange(len(days))
+    lab_d = f"{args.day_start:g}-{args.day_end:g} h"
+    ax.axhline(1 - args.day_eps, color="tab:green", ls=":", lw=1.2, label=f"target {lab_d}")
+    ax.axhline(1 - args.night_eps, color="tab:purple", ls=":", lw=1.2, label="target other hours")
+    ax.plot(xd, [r[5] for r in days], "o-", color="tab:green", label=f"proposal, {lab_d}")
+    ax.plot(xd, [r[6] for r in days], "o-", color="tab:purple", label="proposal, other hours")
+    ax.set_xticks(xd)
+    ax.set_xticklabels([f"{r[1]}{' (partial)' if r[3] else ''}" for r in days], fontsize=8)
+    ax.set_xlabel("test day")
+    ax.set_ylabel("coverage on test (fraction)")
+    ax.set_title("(d) coverage per test day, proposal", fontsize=10)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7, loc="best")
+
     fig.suptitle(f"Coverage {1 - args.day_eps:.0%} between {args.day_start:g}:00 and {args.day_end:g}:00, "
                  f"{1 - args.night_eps:.0%} otherwise - horizon {args.horizon * 10} min - test set", fontsize=12)
     plt.tight_layout(rect=(0, 0, 1, 0.94))
@@ -187,6 +244,28 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     plt.savefig(args.out, dpi=150)
     plt.close(fig)
     print(f"Saved {args.out}")
+
+    hourly_rows = []
+    curves = {k: hourly(up, ev) for k, up in bounds.items()}
+    for h in hrs:
+        row = {"hour": int(h), "target_of_schedule": target[h]}
+        for k in bounds:
+            row[f"coverage | {k}"] = curves[k][0][h]
+            row[f"margin_au | {k}"] = curves[k][1][h]
+        hourly_rows.append(row)
+    save_csv(hourly_rows, csv_path(args.out, "_hourly"), digits=4)
+    save_csv([{"decile": int(b), "mean_pred_au": lvl[b], f"margin_{lab_d.replace(' ', '_')}_{1 - args.day_eps:.0%}_au": q_day[b],
+               f"margin_other_hours_{1 - args.night_eps:.0%}_au": q_night[b]} for b in dec],
+             csv_path(args.out, "_margins"), digits=4)
+    day_rows = []
+    for k, up in bounds.items():
+        for d, wd, n, partial, a, w, o in per_day(up, ev, c.day_e[:, 0]):
+            day_rows.append({"approach": k, "day": d, "weekday": wd, "windows": n, "partial_day": partial,
+                             "coverage_all": a, f"coverage_{lab_d.replace(' ', '_')}": w, "coverage_other_hours": o})
+    print(f"\ncoverage per test day of the proposal ({lab_d} / other hours):")
+    for r in days:
+        print(f"  day {r[0]} {r[1]}{' (partial)' if r[3] else ''}: {r[5]:.3f} / {r[6]:.3f}")
+    save_csv(day_rows, csv_path(args.out, "_days"), digits=4)
 
 
 def figure_busiest(ev, up, args):
@@ -200,6 +279,7 @@ def figure_busiest(ev, up, args):
 
     fig, axes = plt.subplots(len(cells), 1, figsize=(24 if x.size > 432 else 16, 3.8 * len(cells)),
                              sharex=True, squeeze=False)
+    rows = []
     for j, ax in enumerate(axes[:, 0]):
         c = cells[j]
         t, p, U = place(ev["truth"][:, c]), place(ev["pred"][:, c]), place(up[:, c])
@@ -210,6 +290,10 @@ def figure_busiest(ev, up, args):
                 label=f"pred + margin ({1 - args.day_eps:.0%} {args.day_start:g}-{args.day_end:g} h, "
                       f"{1 - args.night_eps:.0%} otherwise)")
         ok = ev["truth"][:, c] <= up[:, c]
+        rows.append({"rank": j + 1, "column": c, "mean_activity_au": ev["truth"][:, c].mean(),
+                     f"coverage_{args.day_start:g}-{args.day_end:g}_h": ok[day_rows].mean(),
+                     "coverage_other_hours": ok[~day_rows].mean(), "target_window": 1 - args.day_eps,
+                     "target_other_hours": 1 - args.night_eps})
         ax.set_ylim(bottom=0)
         ax.set_ylabel("activity [a.u.]")
         ax.grid(alpha=0.3)
@@ -225,12 +309,13 @@ def figure_busiest(ev, up, args):
     plt.close(fig)
     print(f"cells plotted (busiest first): {cells}")
     print(f"Saved {args.out_busy}")
+    save_csv(rows, csv_path(args.out_busy), digits=4)
 
 
 def run(cal, ev, args):
     c = Calib(cal, ev, args)
     bounds, tables, keys = build_bounds(c, ev, args)
-    report(c, ev, bounds, keys, args)
+    save_report(report(c, ev, bounds, keys, args), keys, args)
     figure_summary(c, ev, bounds, tables, keys, args)
     figure_busiest(ev, bounds[K_SCHED], args)
 

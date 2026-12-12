@@ -3,8 +3,14 @@ Compares six ways to turn the forecast into an upper bound (no margin, Gaussian 
 predicted-level decile / divided by the spread, both), calibrated on val and evaluated on test, to justify "conformal
 by level". It also provides load_split(), load_cal_ev(), conf_q() and N_BINS to the other scripts.
 
-Results: printed only: coverage, margin and worst/best coverage over level deciles, 4-hour blocks and days at 90 / 95 /
-99 %, plus a per-day table. RESULTS_ANALYSIS.md sections 3-4.
+Results (printed and saved in --out_dir, default results/figures/conformal, next to the conformal figures):
+  conformal_eval_h<min>.csv          coverage, margin and worst/best coverage over level deciles, 4-hour blocks and
+                                     days, per method and target (90 / 95 / 99 %)
+  conformal_eval_deciles_h<min>.csv  per predicted-level decile: level range, Spearman(spread, |error|), coverage and
+                                     margin of the global and by-level margins at 90 %
+  conformal_eval_days_h<min>.csv     per test day (and calibration / evaluation totals): MAE, WAPE, mean activity,
+                                     normalised MAE of BasicTS, coverage of the by-level margin at 95 %
+RESULTS_ANALYSIS.md sections 3-4.
 
 Run: python src/analysis/conformal_eval.py --horizon 1 \
          --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
@@ -28,6 +34,7 @@ from analyse_result import (
     kept_columns,
     load_results,
     load_series,
+    save_csv,
 )
 
 EPS_LIST = [0.10, 0.05, 0.01]   # target violation rate
@@ -54,7 +61,9 @@ def add_common_args(ap):
 
 
 def parse_args():
-    return add_common_args(argparse.ArgumentParser()).parse_args()
+    ap = add_common_args(argparse.ArgumentParser())
+    ap.add_argument("--out_dir", default="results/figures/conformal", help="folder of the CSV tables")
+    return ap.parse_args()
 
 
 def conf_q(scores, eps):
@@ -128,7 +137,7 @@ def load_split(data_dir, ckpts, args, tag):
     targets, preds, true, keep = fix_misplaced_last_batch(targets, preds, true)
     print(f"[{tag}] windows evaluated: {true.shape[0]} of {S_all}; "
           f"max |targets - raw| = {np.abs(targets - true).max():.4g}")
-    cross_check_with_basicts(run_dirs, preds, true, std)
+    basicts = cross_check_with_basicts(run_dirs, preds, true, std)
 
     cols = kept_columns(args, N)
     P = preds[:, :, H, :][..., cols].astype(np.float64)  # [M, S, cells]
@@ -138,6 +147,7 @@ def load_split(data_dir, ckpts, args, tag):
         "spread": P.std(0),
         "truth": true[:, H][:, cols].astype(np.float64),
         "members": n_m,
+        "mae_norm": float(np.mean([b["mae_norm"] for b in basicts])),   # all horizons, mean over seeds
     }
     del preds, P
 
@@ -196,6 +206,7 @@ def main():
         idx = rng.choice(sp.size, size=min(100_000, sp.size), replace=False)
         within.append(spearman(sp[idx], ae[idx]))
     print("  per decile:", " ".join(f"{w:.2f}" for w in within))
+    tag = f"h{args.horizon * 10}"
     print(f"  mean within-level Spearman = {np.mean(within):.2f}")
     print("  near 0 -> spread adds nothing beyond the level;  clearly > 0 -> spread is useful")
 
@@ -232,6 +243,7 @@ def main():
         lo_d, hi_d = (min(covs), max(covs)) if covs else (np.nan, np.nan)
         return ok.mean(), width, width / mean_true, lo_l, hi_l, lo_t, hi_t, lo_d, hi_d
 
+    rows = []
     for eps in EPS_LIST:
         print(f"\n== TARGET COVERAGE {1 - eps:.0%}  (eps = {eps}) ==")
         print(f"{'method':34s} {'cover':>6s} {'margin':>7s} {'marg%':>6s} | {'level min/max':>13s} | "
@@ -240,17 +252,56 @@ def main():
             cov, w, wr, lo_l, hi_l, lo_t, hi_t, lo_d, hi_d = evaluate(up)
             print(f"{name:34s} {cov:6.3f} {w:7.2f} {100 * wr:5.1f}% | {lo_l:6.3f}/{hi_l:6.3f} | "
                   f"{lo_t:6.3f}/{hi_t:6.3f} | {lo_d:6.3f}/{hi_d:6.3f}")
+            rows.append({"target": 1 - eps, "method": name, "coverage": cov, "margin_au": w,
+                         "margin_%_of_mean_activity": 100 * wr,
+                         "level_decile_cov_min": lo_l, "level_decile_cov_max": hi_l,
+                         "4h_block_cov_min": lo_t, "4h_block_cov_max": hi_t,
+                         "day_cov_min": lo_d, "day_cov_max": hi_d})
+    save_csv(rows, Path(args.out_dir) / f"conformal_eval_{tag}.csv", digits=4)
+
+    eps0 = EPS_LIST[0]                                   # per-decile view of the global vs by-level margin
+    b90 = build(eps0)
+    dec_rows = []
+    for b in range(N_BINS):
+        m = lb_e == b
+        row = {"decile": b, "pred_from_au": float(edges[b - 1]) if b else 0.0,
+               "pred_to_au": float(edges[b]) if b < N_BINS - 1 else float("inf"),
+               "mean_pred_au": ev["pred"][m].mean(), "mean_truth_au": ev["truth"][m].mean(),
+               "spearman_spread_abs_err": within[b]}
+        for k, short in (("conformal global", "global"), ("conformal by level", "by_level")):
+            row[f"coverage_{short}_{1 - eps0:.0%}"] = (ev["truth"][m] <= b90[k][m]).mean()
+            row[f"margin_{short}_{1 - eps0:.0%}_au"] = (b90[k][m] - ev["pred"][m]).mean()
+        dec_rows.append(row)
+    save_csv(dec_rows, Path(args.out_dir) / f"conformal_eval_deciles_{tag}.csv", digits=4)
 
     up = build(DAY_TABLE_EPS)["conformal by level"]
     ok = ev["truth"] <= up
+    cov_col = f"coverage_by_level_{1 - DAY_TABLE_EPS:.0%}"
+
+    def split_row(name, d):
+        err = np.abs(d["truth"] - d["pred"])
+        return {"split": name, "day": "all", "weekday": "", "windows": d["pred"].shape[0], "partial_day": "",
+                "MAE_au": err.mean(), "WAPE": err.sum() / max(d["truth"].sum(), 1e-12),
+                "mean_activity_au": d["truth"].mean(), "MAE_norm_all_horizons": d["mae_norm"]}
+
+    day_rows = [split_row("calibration", cal), split_row("evaluation", ev)]
+    day_rows[-1][cov_col] = ok.mean()
     print(f"\n== PER-DAY on the evaluation set: conformal by level, eps = {DAY_TABLE_EPS} (target coverage {1 - DAY_TABLE_EPS:.0%}) ==")
     print(f"{'day':>5s} {'weekday':>8s} {'windows':>8s} {'MAE[a.u.]':>10s} {'mean act.[a.u.]':>16s} {'coverage':>9s}")
     for d in days_e:
         m = ev["day"] == d
         wd = WEEKDAYS[int(ev["dow"][m][0])]
-        note = "" if m.sum() >= MIN_DAY_WINDOWS else "  (partial day)"
+        partial = m.sum() < MIN_DAY_WINDOWS
         print(f"{int(d - days_e[0]):5d} {wd:>8s} {int(m.sum()):8d} {np.abs(res_e[m]).mean():10.2f} "
-              f"{ev['truth'][m].mean():16.1f} {ok[m].mean():9.3f}{note}")
+              f"{ev['truth'][m].mean():16.1f} {ok[m].mean():9.3f}{'  (partial day)' if partial else ''}")
+        day_rows.append({"split": "evaluation", "day": int(d - days_e[0]), "weekday": wd, "windows": int(m.sum()),
+                         "partial_day": bool(partial), "MAE_au": np.abs(res_e[m]).mean(),
+                         "WAPE": np.abs(res_e[m]).sum() / max(ev["truth"][m].sum(), 1e-12),
+                         "mean_activity_au": ev["truth"][m].mean(), cov_col: ok[m].mean()})
+    print(f"\nMAE / WAPE / normalised MAE (BasicTS, all horizons): calibration "
+          f"{day_rows[0]['MAE_au']:.2f} / {day_rows[0]['WAPE']:.3f} / {cal['mae_norm']:.4f}, evaluation "
+          f"{day_rows[1]['MAE_au']:.2f} / {day_rows[1]['WAPE']:.3f} / {ev['mae_norm']:.4f}")
+    save_csv(day_rows, Path(args.out_dir) / f"conformal_eval_days_{tag}.csv", digits=4)
 
     print("\ncover ~ 1-eps; margin = mean (bound - prediction) [a.u.]; level / clock / day min/max should be uniform.")
 

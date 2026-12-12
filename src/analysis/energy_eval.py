@@ -17,7 +17,6 @@ Run: python src/analysis/energy_eval.py --horizon 1 --sensitivity \
 """
 import argparse
 import copy
-import csv
 import os
 
 import matplotlib
@@ -27,6 +26,7 @@ import numpy as np
 
 import energy_model as em
 import schedule_conformal as sc
+from analyse_result import save_csv
 from conformal_eval import N_BINS
 
 FAMILIES = ("point (STID)", "bound (scheduled margin)")      # baseline, our method
@@ -384,14 +384,6 @@ def print_sensitivity(rows, args):
             same = "n/a" if eq is None else f"{eq['unmet_%']:.3f} ({eq['coverage_%']:.1f}%)"
             print(f"{v:20s} {st['energy_%']:7.2f} / {st['unmet_%']:5.3f} {ad['energy_%']:7.2f} / {ad['unmet_%']:5.3f} "
                   f"{same:>22s}")
-
-
-def save_csv(rows, path):
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
-        w.writeheader()
-        w.writerows(rows)
-    print(f"Saved {path}")
 
 
 def main():

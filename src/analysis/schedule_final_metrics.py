@@ -3,9 +3,10 @@ Compares on the test set the plain STID forecast, the scheduled bound and the ma
 each horizon x high-coverage window, by unmet % = sum(max(truth - est, 0)) / sum(truth) and over-provisioning % =
 sum(max(est - truth, 0)) / sum(truth), to show what the schedule gains over a single coverage level.
 
-Results: one table per combination (printed) and results/final_metrics/horizons_windows/
+Results: one table per combination, printed and saved next to its figure in results/final_metrics/horizons_windows/:
 schedule_final_metrics_h<min>_w<start>-<end>.png (50/50 average, unmet, over-provisioning; all hours / window / other
-hours). RESULTS_ANALYSIS.md section 5.
+hours) and schedule_final_metrics_h<min>_w<start>-<end>.csv (the same values plus the coverage). RESULTS_ANALYSIS.md
+section 5.
 
 Run: python src/analysis/schedule_final_metrics.py [--horizons 1 2 3] [--windows 8-21 9-18 9-19] \
          --cal_data datasets/MILAN_val --cal_ckpts "checkpoints_eval/MILAN_val/seed*/*"
@@ -19,6 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import schedule_conformal as sc
+from analyse_result import save_csv
 
 K_POINT = "STID point prediction (no confidence)"
 PERIODS = ("all hours", "window", "other hours")
@@ -51,7 +53,8 @@ def parse_all():
 
 
 def evaluate(estimates, ev, c):
-    """{approach: {period: {"unmet_%", "overprov_%", "average_%"}}}, in % of the true activity of the period."""
+    """{approach: {period: {"unmet_%", "overprov_%", "average_%", "coverage"}}}, the first three in % of the true
+    activity of the period."""
     day = c.day_e[:, 0]
     masks = {"all hours": np.ones_like(day), "window": day, "other hours": ~day}
     truth = ev["truth"]
@@ -63,7 +66,8 @@ def evaluate(estimates, ev, c):
         for p, m in masks.items():
             u = float(100 * np.maximum(-d[m], 0).sum() / total[p])
             o = float(100 * np.maximum(d[m], 0).sum() / total[p])
-            out[n][p] = {"unmet_%": u, "overprov_%": o, "average_%": (u + o) / 2}
+            out[n][p] = {"unmet_%": u, "overprov_%": o, "average_%": (u + o) / 2,
+                         "coverage": float((d[m] >= 0).mean())}
     return out
 
 
@@ -144,7 +148,10 @@ def main():
                 print(f"SKIPPED: {e}")
                 continue
             print_table(res, window)
-            figure(res, args, os.path.join(args.out_dir, f"schedule_final_metrics_h{h * 10}_w{window}.png"))
+            stem = os.path.join(args.out_dir, f"schedule_final_metrics_h{h * 10}_w{window}")
+            figure(res, args, stem + ".png")
+            save_csv([{"approach": short(n), "period": f"{window} h" if p == "window" else p, **per[p]}
+                      for n, per in res.items() for p in PERIODS], stem + ".csv", digits=4)
 
 
 if __name__ == "__main__":

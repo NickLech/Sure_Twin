@@ -2,7 +2,7 @@
 
 Test split: 709 windows (about 4.9 days, Tue-Sat) x 2500 cells, horizon 10 min unless stated. Calibration: val split, same 10 checkpoints. Mean activity: about 155 [a.u.] per cell and step.
 
-Each section gives the claim, the numbers behind it and the file that shows it.
+Each section gives the claim, the numbers behind it and the file that shows it. Every figure has a CSV with the same name (or the same prefix) next to it, holding the numbers quoted here.
 
 ---
 
@@ -12,7 +12,7 @@ Each section gives the claim, the numbers behind it and the file that shows it.
 - All 709 windows and 2500 cells are evaluated.
 - The normalised MAE recomputed by our scripts equals the BasicTS one for every seed.
 
-Printed by [analyse_result.py](../src/analysis/analyse_result.py); details in [DATA_NOTES.md](../docs/DATA_NOTES.md).
+Data: [analysis_checks.csv](figures/accuracy/analysis_checks.csv), written by [analyse_result.py](../src/analysis/analyse_result.py); details in [DATA_NOTES.md](../docs/DATA_NOTES.md).
 
 ## 2. STID is a good forecaster, and the ensemble barely helps
 
@@ -25,6 +25,8 @@ Printed by [analyse_result.py](../src/analysis/analyse_result.py); details in [D
 
 - STID has about 40% less MAE than the naive baselines. The gain grows with the horizon: about 19% at 10 min and about 51% at 120 min, compared with last value.
 - The ensemble is about 1% better than the average seed but not better than the best seed. The seeds make nearly the same errors.
+
+Data: [analysis.csv](figures/accuracy/analysis.csv) (all horizons and MAE per horizon, `MAE_10min_au` ... `MAE_120min_au`).
 
 ![Learning curves, MAE per horizon, pred vs true, busiest/median/quiet cell, MAE by time of day, residuals](figures/accuracy/analysis.png)
 
@@ -45,7 +47,7 @@ Printed by [analyse_result.py](../src/analysis/analyse_result.py); details in [D
 
 **Consequence:** the bound needs a margin calibrated on held-out data.
 
-Evidence: [signed_error.png](figures/accuracy/signed_error.png); the full table is printed by [conformal_eval.py](../src/analysis/conformal_eval.py).
+Evidence: [signed_error.png](figures/accuracy/signed_error.png). Data: coverage of the point forecast and of the Gaussian bound in [conformal_eval_h10.csv](figures/conformal/conformal_eval_h10.csv); the 17% band and the mean bias in [analysis_checks.csv](figures/accuracy/analysis_checks.csv); the Spearman correlation per decile in [conformal_eval_deciles_h10.csv](figures/conformal/conformal_eval_deciles_h10.csv).
 
 ## 4. A conformal margin per predicted level gives the target coverage everywhere
 
@@ -65,7 +67,13 @@ Horizon 10 min. "Range by level" = worst and best coverage over the 10 predicted
 
 Evidence: [decile_representation.png](figures/conformal/decile_representation.png) (one cell per activity decile with its bound), [confident_pred.png](figures/conformal/confident_pred.png), [signed_error_conformal.png](figures/accuracy/signed_error_conformal.png).
 
-**Limit: the guarantee is marginal, not per cell.** The 5 busiest cells cover 0.81 - 0.90 against the 95% target ([busiest_levels.png](figures/conformal/busiest_levels.png)): the top decile mixes cells from about 400 to several thousand a.u.
+Data, all written by [conformal_eval.py](../src/analysis/conformal_eval.py) into `figures/conformal/`:
+- [conformal_eval_h10.csv](figures/conformal/conformal_eval_h10.csv): the table above, with the worst/best coverage over level deciles, 4-hour blocks and days for every method and target.
+- [conformal_eval_deciles_h10.csv](figures/conformal/conformal_eval_deciles_h10.csv): coverage and margin of the global and by-level margins in each decile.
+- [conformal_eval_days_h10.csv](figures/conformal/conformal_eval_days_h10.csv): per test day, plus the val and test totals (MAE, WAPE, normalised MAE, mean activity) behind "val is harder than test".
+- `conformal_eval_h30.csv`: the same table at 30 min (run with `--horizon 3`), behind "about 12% larger".
+
+**Limit: the guarantee is marginal, not per cell.** The 5 busiest cells cover 0.81 - 0.90 against the 95% target ([busiest_levels.png](figures/conformal/busiest_levels.png), data in [busiest_levels.csv](figures/conformal/busiest_levels.csv)): the top decile mixes cells from about 400 to several thousand a.u.
 
 ## 5. Time-of-day schedule: 90% in 9-18 h, 75% outside
 
@@ -82,6 +90,8 @@ Horizon 10 min, test, values in % of true activity:
 
 The schedule matches the 90% margin inside the window and the 75% margin outside it. Compared with a 90% margin all day, it cuts the night-time waste by half and keeps the same unmet traffic where it matters.
 
+Data: [schedule_final_metrics_h10_w9-18.csv](final_metrics/horizons_windows/schedule_final_metrics_h10_w9-18.csv) (the table above, plus coverage per period); coverage and mean margin per period in [schedule_summary.csv](figures/schedule/schedule_summary.csv).
+
 ![STID, scheduled bound and fixed 90/75% margins: 50/50 average, unmet, over-provisioning, per time band](final_metrics/horizons_windows/schedule_final_metrics_h10_w9-18.png)
 
 *Read the centre and right panels:*
@@ -89,12 +99,25 @@ The schedule matches the 90% margin inside the window and the 75% margin outside
 - *In the other hours, blue has the same over-provisioning as yellow (fixed 75%).*
 - *The left panel weighs the two metrics 50/50, which favours STID (see [horizons_windows/README.md](final_metrics/horizons_windows/README.md)).*
 
+**Coverage per hour and per day.** The bound stays on its target in every clock hour of the window and on every test day.
+
+![Scheduled bound: coverage and margin per clock hour, margin table, coverage per test day](figures/schedule/schedule_summary.png)
+
+*How to read it:*
+- *(a) Coverage per clock hour. Red (proposal) follows the dotted target: about 0.91 - 0.93 in 9-18 h, about 0.75 - 0.83 outside (highest at 3-6 h, about 0.745 at the lowest hour).*
+- *(a-b) Grey dashed = a single whole-day margin table per target, switched by hour. On this data it is almost on top of red (difference about 0.01). Calibrating per period is kept because it makes the guarantee hold by construction in each period, not because it changes the result here.*
+- *(b) Mean margin per hour: the schedule pays the 90% margin only in the window.*
+- *(c) Margin table used by the schedule, per predicted-level decile.*
+- *(d) Coverage per test day of the proposal, window and other hours.*
+
+Data: [schedule_summary_hourly.csv](figures/schedule/schedule_summary_hourly.csv) (a-b), [schedule_summary_margins.csv](figures/schedule/schedule_summary_margins.csv) (c), [schedule_summary_days.csv](figures/schedule/schedule_summary_days.csv) (d, every approach). Panel (d) and these CSVs are new: the per-day range will be quoted here after the next cluster run.
+
 **Horizon and window** (details in [horizons_windows/README.md](final_metrics/horizons_windows/README.md)):
 - **10 min beats 20 and 30 min** on both unmet and over-provisioning, for every window and in every val fold.
 - **The window is a trade-off:** a wider window gives less unmet and more over-provisioning. 9-18 h is a policy choice.
 - The choice was repeated **on val only**, without loading the test set, and gives the same result ([selection_val.png](final_metrics/selection_val/selection_val.png)).
 
-**Per-cell limit:** the 5 busiest cells cover 0.57 - 0.76 in 9-18 h against the 90% target ([schedule_busiest.png](figures/schedule/schedule_busiest.png)).
+**Per-cell limit:** the 5 busiest cells cover 0.57 - 0.76 in 9-18 h against the 90% target ([schedule_busiest.png](figures/schedule/schedule_busiest.png), data in [schedule_busiest.csv](figures/schedule/schedule_busiest.csv)).
 
 ## 6. Energy: partial shutdown driven by the bound
 

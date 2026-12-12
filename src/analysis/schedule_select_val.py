@@ -6,8 +6,9 @@ margins calibrated on the others, minus --gap_steps (24 h) around it. A candidat
 weight between the two is needed.
 
 Results: table per combination and the selected one with the reason (printed);
-results/final_metrics/selection_val/selection_val.png (mean over folds, whisker = fold range). RESULTS_ANALYSIS.md
-section 5.
+results/final_metrics/selection_val/selection_val.png (mean over folds, whisker = fold range) and, next to it,
+selection_val.csv (unmet, over-provisioning, 50/50 average and coverage per combination and fold, plus the mean).
+RESULTS_ANALYSIS.md section 5.
 
 Run: python src/analysis/schedule_select_val.py --val_data datasets/MILAN_val --val_ckpts "checkpoints_eval/MILAN_val/seed*/*"
 """
@@ -22,7 +23,7 @@ import numpy as np
 
 import schedule_conformal as sc
 import schedule_final_metrics as fm
-from analyse_result import STEPS_PER_DAY
+from analyse_result import STEPS_PER_DAY, save_csv
 from conformal_eval import load_split, subset
 
 METRICS = ("average_%", "unmet_%", "overprov_%")
@@ -154,7 +155,7 @@ def main():
 
     args.data, args.ckpts = args.val_data, args.val_ckpts   # the test set is never read
 
-    M = {c: {m: [] for m in METRICS} for c in combos}     # scheduled bound, all hours, one value per fold
+    M = {c: {m: [] for m in METRICS + ("coverage",)} for c in combos}   # scheduled bound, all hours, one value per fold
     for h in args.horizons:
         args.horizon = h
         val = load_split(args.val_data, args.val_ckpts, args, "val")
@@ -170,7 +171,7 @@ def main():
                     res = fm.run_one(cal, ev, args)
                 except SystemExit as e:
                     raise SystemExit(f"fold {k}, horizon {h * 10} min, window {w[0]:g}-{w[1]:g}: {e}")
-                for m in METRICS:
+                for m in M[(h, w)]:
                     M[(h, w)][m].append(res[sc.K_SCHED]["all hours"][m])
 
     print_table(M, ref)
@@ -178,6 +179,15 @@ def main():
     print(f"\nSelected: {label(selected)}  ({why})")
     print("Next step: evaluate the selected combination ONCE on the test set with schedule_final_metrics.py.")
     figure(M, selected, os.path.join(args.out_dir, "selection_val.png"))
+    rows = []
+    for c, v in M.items():
+        folds = [str(k) for k in range(args.n_folds)] + ["mean"]
+        for k, f in enumerate(folds):
+            row = {"horizon_min": c[0] * 10, "window": f"{c[1][0]:g}-{c[1][1]:g}", "fold": f,
+                   "reference": c == ref, "selected": c == selected}
+            row.update({m: (np.mean(v[m]) if f == "mean" else v[m][k]) for m in v})
+            rows.append(row)
+    save_csv(rows, os.path.join(args.out_dir, "selection_val.csv"), digits=4)
 
 
 if __name__ == "__main__":
