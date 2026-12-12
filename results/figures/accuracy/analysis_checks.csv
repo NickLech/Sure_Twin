@@ -1,0 +1,17 @@
+check,value,expected
+max |targets - raw test| [a.u.],0.000488,~0 (float32 rounding)
+windows evaluated,709,709
+cells evaluated,2500,2500
+"normalised MAE, seed0 (ours)",0.267938,0.267938
+"normalised MAE, seed1 (ours)",0.267802,0.267802
+"normalised MAE, seed2 (ours)",0.268453,0.268453
+"normalised MAE, seed3 (ours)",0.268967,0.268967
+"normalised MAE, seed4 (ours)",0.271688,0.271688
+"normalised MAE, seed5 (ours)",0.271191,0.27119
+"normalised MAE, seed6 (ours)",0.268129,0.268129
+"normalised MAE, seed7 (ours)",0.271332,0.271332
+"normalised MAE, seed8 (ours)",0.267977,0.267977
+"normalised MAE, seed9 (ours)",0.272645,0.272644
+"ensemble: Pearson corr(std, |error|), all horizons",0.375094,> 0
+"ensemble: coverage of mean +/- 1.645 std, all horizons",0.170744,0.9
+mean residual pred - true at 10 min [a.u.],-1.945541,~0 (< 0 = under-estimation)

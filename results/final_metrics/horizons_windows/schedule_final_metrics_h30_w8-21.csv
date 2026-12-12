@@ -1,0 +1,13 @@
+approach,period,unmet_%,overprov_%,average_%,coverage
+STID forecast,all hours,5.4832,4.2129,4.848,0.5205
+STID forecast,8-21 h,5.3959,4.1392,4.7675,0.5237
+STID forecast,other hours,5.6791,4.3784,5.0287,0.5165
+scheduled (proposal),all hours,1.7344,16.441,9.0877,0.854
+scheduled (proposal),8-21 h,1.1877,19.2708,10.2293,0.919
+scheduled (proposal),other hours,2.9621,10.0864,6.5242,0.7744
+margin fixed 90%,all hours,1.2528,19.7595,10.5061,0.919
+margin fixed 90%,8-21 h,1.211,19.0181,10.1145,0.9129
+margin fixed 90%,other hours,1.3467,21.4243,11.3855,0.9265
+margin fixed 75%,all hours,2.7753,9.7427,6.259,0.7743
+margin fixed 75%,8-21 h,2.73,9.4518,6.0909,0.7643
+margin fixed 75%,other hours,2.877,10.3959,6.6365,0.7865

@@ -1,0 +1,13 @@
+approach,period,target,coverage,margin_au,margin_%_of_mean_activity
+fixed 90% (always),all hours,0.9,0.9183,27.4456,17.6383
+fixed 90% (always),9-18 h,0.9,0.9124,33.9473,16.6145
+fixed 90% (always),other hours,0.9,0.922,23.4468,18.6623
+fixed 75% (always),all hours,0.75,0.7713,11.4825,7.3794
+fixed 75% (always),9-18 h,0.75,0.761,14.2508,6.9746
+fixed 75% (always),other hours,0.75,0.7777,9.7799,7.7842
+"scheduled, calibrated per period",all hours,,0.8272,19.0549,12.2459
+"scheduled, calibrated per period",9-18 h,0.9,0.9191,34.4852,16.8777
+"scheduled, calibrated per period",other hours,0.75,0.7707,9.5648,7.613
+"scheduled, calibrated on all day",all hours,,0.829,18.9833,12.1999
+"scheduled, calibrated on all day",9-18 h,0.9,0.9124,33.9473,16.6145
+"scheduled, calibrated on all day",other hours,0.75,0.7777,9.7799,7.7842

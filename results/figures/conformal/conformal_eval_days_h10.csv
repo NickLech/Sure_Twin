@@ -1,0 +1,8 @@
+split,day,weekday,windows,partial_day,MAE_au,WAPE,mean_activity_au,MAE_norm_all_horizons,coverage_by_level_95%
+calibration,all,,709,,15.6716,0.0979,159.9995,0.2974,
+evaluation,all,,709,,13.6161,0.0875,155.6026,0.2696,0.9627
+evaluation,0,Tue,144,False,14.1792,0.0852,166.495,,0.9604
+evaluation,1,Wed,144,False,15.1275,0.0909,166.4685,,0.9573
+evaluation,2,Thu,144,False,13.7853,0.0864,159.6223,,0.9646
+evaluation,3,Fri,144,False,12.9248,0.0837,154.3403,,0.9687
+evaluation,4,Sat,133,False,11.9351,0.0925,129.0592,,0.9625
