@@ -331,9 +331,9 @@ def main():
     res_all = (best[:, 0] - true[:, 0]).ravel()
     checks.append({"check": "mean residual pred - true at 10 min [a.u.]", "value": res_all.mean(),
                    "expected": "~0 (< 0 = under-estimation)"})
-    ax[1, 2].hist(res_all[idx], bins=100)     # same subsample as the scatter
+    ax[1, 2].hist(res_all[idx], bins=100, log=True)     # same subsample as the scatter
     ax[1, 2].set(title=f"residuals h=1 (mean over all values = {res_all.mean():.2f} a.u.)",
-                 xlabel="pred - true [a.u.]")
+                 xlabel="pred - true [a.u.]", ylabel="count (log scale)")
 
     plt.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
