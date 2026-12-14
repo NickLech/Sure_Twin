@@ -56,7 +56,7 @@ Horizon 10 min. "Range by level" = worst and best coverage over the 10 predicted
 | Method | coverage 90 / 95 / 99% | margin [a.u.] at 90 / 95 / 99% | range by level (90%) |
 |---|---|---|---|
 | conformal, global | 0.917 / 0.961 / 0.993 | 23.5 / 49.1 / 144.0 | 0.666 - 0.999 |
-| **conformal, by level** | 0.918 / 0.963 / 0.993 | 27.5 / 41.6 / 85.6 | **0.905 - 0.924** |
+| **conformal, by level** | 0.918 / 0.963 / 0.993 | 27.4 / 41.6 / 85.6 | **0.905 - 0.924** |
 | conformal / spread | 0.915 / 0.961 / 0.993 | 32.6 / 52.0 / 116.6 | wider |
 
 - **Calibration transfers from val to test.** Coverage is on target or slightly above it, which is the safe direction: val is about 10% harder than test.

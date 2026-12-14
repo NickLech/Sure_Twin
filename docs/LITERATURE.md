@@ -1,6 +1,12 @@
-# Literature used for the energy model
+# Literature
+
+All references of `paper/paper.tex` are listed here; the bib key is given in brackets. The paper supports its claims only with the four sources of the energy model; the second table lists the dataset, forecaster and framework that the pipeline uses. Split conformal prediction is described in the paper without a citation.
+
+## Energy model and base-station sleep control
 
 Only sources that were actually read are listed. Parameters that were not read are not quoted.
+
+Bib keys: Auer et al. = `earth2011d23`, López-Pérez et al. = `lopez2022survey`, Golard et al. = `golard2024power`, Wu et al. = `wu2021deepbsc`.
 
 | Source | Used for | What was checked |
 |---|---|---|
@@ -10,3 +16,13 @@ Only sources that were actually read are listed. Parameters that were not read a
 | Wu, Chen, Zhou, Chen, Zhang, *Deep Reinforcement Learning with Spatio-temporal Traffic Forecasting for Data-Driven Base Station Sleep Control* (DeepBSC), arXiv 2101.08391 ([PDF](https://arxiv.org/pdf/2101.08391)) | Structure of the cost (energy + QoS + switching), same Milan data | Binary active/sleep, 30 min slots, 100 base stations (10x10 grid), 20 days train / 10 days test; cost = energy (fixed + load-dependent) + QoS via queueing delay 1/(c - load) + switching cost (penalty factor, sleep to active only); power parameters from Deruyck, Joseph, Martens, *Power consumption model for macrocell and microcell base stations*, 2014 (the values in its Table IV could not be read: symbols lost). **No wake-up cost in Wh is given**: the code charges the woken units at full power for `--wake_steps` steps (default 0.1 = one minute, 35 Wh for a whole cell), an assumption |
 
 Not comparable: the DeepBSC savings (for example 12.8% cost saving over DQN, as stated in its abstract) are relative to their own cost and baselines, on 100 base stations with binary sleep, so they cannot be set against our numbers.
+
+## Data, forecaster and framework used by the pipeline
+
+These sources are cited in the paper for what the pipeline uses, not to support claims. Their contents were not checked in the way the table above was; the bibliographic details must be verified before submission.
+
+| Source [bib key] | Used for | Where in the code / paper |
+|---|---|---|
+| Barlacchi et al., *A multi-source dataset of urban life in the city of Milan and the Province of Trentino*, Scientific Data 2, 150055, 2015 [`barlacchi2015milan`] | Milan grid of November 2013 (2500 cells, 10-min steps; activity = SMS + calls + Internet, arbitrary units) | `datasets/MILAN`; paper Sect. III-A (System Model, Data) |
+| Shao, Zhang, Wang, Wei, Xu, *Spatial-Temporal Identity: A Simple yet Effective Baseline for Multivariate Time Series Forecasting*, ACM CIKM 2022 [`shao2022stid`] | Point forecaster (STID), 10-seed ensemble | `src/training/train_STID.py`; paper Sect. IV-A |
+| BasicTS framework [`liang2024basicts`]; reference still to be fixed in the paper (`\todo`: Shao et al., *Exploring Progress in Multivariate Time Series Forecasting: Comprehensive Benchmarking and Heterogeneity Analysis*, IEEE TKDE 2024) | Training and evaluation of STID; normalised MAE cross-checked against ours | `analyse_result.py` (cross-check in `analysis_checks.csv`); paper Sect. IV-A, V |
