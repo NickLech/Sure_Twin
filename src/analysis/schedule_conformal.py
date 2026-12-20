@@ -30,6 +30,8 @@ from conformal_eval import (MIN_DAY_WINDOWS, N_BINS, add_common_args, conf_q, lo
                             time_axis)
 
 C_TRUE, C_PRED, C_UP = "tab:blue", "tab:orange", "tab:red"
+# Names of the two scheduled bounds: margins calibrated separately in each time band (the proposal), or on the whole
+# day and only switched by hour (comparison).
 K_SCHED = "scheduled, calibrated per period"
 K_SCHED_ALL = "scheduled, calibrated on all day"
 
@@ -58,13 +60,17 @@ def in_window(slot, start_h, end_h):
 
 
 class Calib:
-    """Level deciles and calibration residuals; builds margin tables per eps, optionally per period."""
+    """Level deciles and calibration residuals; builds margin tables per eps, optionally per period.
+    Suffix _c = calibration split, _e = evaluation split; pred and truth have shape (windows, cells)."""
 
     def __init__(self, cal, ev, args):
+        # decile edges come from the calibration forecasts only, then both splits are binned with them
         self.edges = np.quantile(cal["pred"], np.linspace(0, 1, N_BINS + 1)[1:-1])
         self.lb_c = np.searchsorted(self.edges, cal["pred"], side="right")
         self.lb_e = np.searchsorted(self.edges, ev["pred"], side="right")
+        # signed residual: positive where the forecast is too low
         self.res_c = cal["truth"] - cal["pred"]
+        # True for windows inside the high-coverage hours; [:, None] broadcasts over the cells
         self.day_c = in_window(cal["slot"], args.day_start, args.day_end)[:, None]
         self.day_e = in_window(ev["slot"], args.day_start, args.day_end)[:, None]
 
@@ -72,22 +78,29 @@ class Calib:
         """Margin per decile. period: None = all calibration windows, True = window hours only, False = other hours only."""
         qb = []
         for b in range(N_BINS):
+            # residuals of this decile, restricted to one time band if requested
             sel = self.lb_c == b
             if period is not None:
                 sel = sel & (self.day_c == period)
             r = self.res_c[sel]
             if r.size == 0:
                 raise SystemExit("a calibration group is empty: check --day_start / --day_end")
+            # margin = finite-sample (1 - eps) quantile of the residuals
             qb.append(conf_q(r, eps))
         return np.array(qb)
 
 
 def build_bounds(c, ev, args):
-    """Upper bounds on the evaluation set. Returns (bounds, (q_window, q_outside), (key_hi, key_lo))."""
+    """Upper bounds (forecast + margin) on the evaluation set, for the four approaches compared.
+    Returns (bounds by name, (q_window, q_outside) = margin tables of the proposal, (key_hi, key_lo) = names of the
+    two fixed bounds)."""
     pred, d = ev["pred"], c.day_e
+    # proposal: each time band has its own calibration residuals
     q_day, q_night = c.table(args.day_eps, True), c.table(args.night_eps, False)
+    # comparison: same targets, calibrated on all hours together
     qa_day, qa_night = c.table(args.day_eps), c.table(args.night_eps)
     k_hi, k_lo = f"fixed {1 - args.day_eps:.0%} (always)", f"fixed {1 - args.night_eps:.0%} (always)"
+    # q[c.lb_e] looks up the margin of each forecast's decile; np.where picks the table of its time band
     bounds = {
         k_hi: pred + qa_day[c.lb_e],
         k_lo: pred + qa_night[c.lb_e],
@@ -112,7 +125,7 @@ def prepare(path):
 
 
 def report(c, ev, bounds, keys, args):
-    """Print coverage and margin of every approach: all hours, window, other hours."""
+    """Print coverage and margin of every approach. Returns {approach: (all hours, window, other hours)} of stats()."""
     day, night = c.day_e[:, 0], ~c.day_e[:, 0]
     lab_d = f"{args.day_start:g}-{args.day_end:g} h (target {1 - args.day_eps:.0%})"
     lab_n = f"other hours (target {1 - args.night_eps:.0%})"
@@ -127,6 +140,7 @@ def report(c, ev, bounds, keys, args):
         print(f"{k:36s} | {a['cover']:6.3f} {a['margin']:6.2f} {a['marg_pct']:5.1f}% | "
               f"{dd['cover']:6.3f} {dd['margin']:7.2f} {dd['marg_pct']:5.1f}%    | "
               f"{nn['cover']:6.3f} {nn['margin']:7.2f} {nn['marg_pct']:5.1f}%{tag}")
+    # what the schedule saves compared with the high coverage kept all day
     hi = res[keys[0]]
     sched = res[K_SCHED]
     print(f"\nscheduled vs {keys[0]}: mean margin {100 * (sched[0]['margin'] / hi[0]['margin'] - 1):+.1f}% overall, "
@@ -144,6 +158,7 @@ def csv_path(fig_path, suffix=""):
 
 def save_report(res, keys, args):
     """schedule_summary.csv: one row per approach and period (the table printed by report)."""
+    # targets in the order all hours / window / other hours; the schedule has no single all-hours target
     targets = {keys[0]: (1 - args.day_eps,) * 3, keys[1]: (1 - args.night_eps,) * 3}
     sched_t = (None, 1 - args.day_eps, 1 - args.night_eps)
     periods = ("all hours", f"{args.day_start:g}-{args.day_end:g} h", "other hours")
@@ -171,6 +186,7 @@ def per_day(up, ev, day_rows):
 
 def hourly(up, ev):
     """Coverage and mean margin per clock hour (0-23) of the forecast target."""
+    # 10-minute slot of the day -> clock hour
     hr = ev["slot"] // (STEPS_PER_DAY // 24)
     cov = np.array([(ev["truth"][hr == h] <= up[hr == h]).mean() for h in range(24)])
     mar = np.array([(up[hr == h] - ev["pred"][hr == h]).mean() for h in range(24)])
@@ -178,7 +194,8 @@ def hourly(up, ev):
 
 
 def figure_summary(c, ev, bounds, tables, keys, args):
-    """Coverage and margin per clock hour for every approach, plus the margin table by decile."""
+    """schedule_summary.png: (a) coverage and (b) margin per clock hour, (c) margin table by decile, (d) coverage per test
+    day of the proposal. Also writes the data as the _hourly, _margins and _days CSVs."""
     colors = {keys[0]: "tab:green", keys[1]: "tab:purple", K_SCHED: C_UP, K_SCHED_ALL: "tab:gray"}
     styles = {keys[0]: "-", keys[1]: "-", K_SCHED: "-", K_SCHED_ALL: "--"}
     hrs = np.arange(24)
@@ -186,6 +203,7 @@ def figure_summary(c, ev, bounds, tables, keys, args):
                       1 - args.day_eps, 1 - args.night_eps)
     fig, axes = plt.subplots(1, 4, figsize=(25, 5.5))
 
+    # (a) coverage per clock hour, against the target of the schedule
     ax = axes[0]
     ax.step(np.append(hrs, 24), np.append(target, target[-1]), where="post", color="k", ls=":", lw=1.5,
             label="target of the schedule")
@@ -198,6 +216,7 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     ax.grid(alpha=0.3)
     ax.legend(fontsize=7, loc="lower right")
 
+    # (b) mean margin per clock hour
     ax = axes[1]
     for k, up in bounds.items():
         ax.plot(hrs + 0.5, hourly(up, ev)[1], "o" + styles[k], color=colors[k], ms=4, label=k)
@@ -207,6 +226,7 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     ax.set_xticks(range(0, 25, 3))
     ax.grid(alpha=0.3)
 
+    # (c) margin per decile in the two time bands; ticks = mean forecast of the decile
     ax = axes[2]
     q_day, q_night = tables
     lvl = np.array([ev["pred"][c.lb_e == b].mean() for b in range(N_BINS)])
@@ -221,7 +241,8 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
 
-    ax = axes[3]                                             # coverage per test day of the proposal
+    # (d) coverage per test day of the proposal
+    ax = axes[3]
     days = per_day(bounds[K_SCHED], ev, c.day_e[:, 0])
     xd = np.arange(len(days))
     lab_d = f"{args.day_start:g}-{args.day_end:g} h"
@@ -245,6 +266,7 @@ def figure_summary(c, ev, bounds, tables, keys, args):
     plt.close(fig)
     print(f"Saved {args.out}")
 
+    # CSV tables with the data of the panels
     hourly_rows = []
     curves = {k: hourly(up, ev) for k, up in bounds.items()}
     for h in hrs:
@@ -269,10 +291,13 @@ def figure_summary(c, ev, bounds, tables, keys, args):
 
 
 def figure_busiest(ev, up, args):
-    """True value, prediction and scheduled bound for the busiest cells (--n_busy), over the test period."""
+    """schedule_busiest.png: true value, forecast and scheduled bound of the --n_busy busiest cells, one panel per cell.
+    Also writes their coverage in the window and in the other hours to schedule_busiest.csv."""
+    # cells ranked by mean true activity on the evaluation set
     order = np.argsort(ev["truth"].mean(0))[::-1]
     cells = [int(x) for x in order[:min(args.n_busy, order.size)]]
     x, tod0, dow0, place = time_axis(ev, args.start, args.length)
+    # night follows the plotted time axis (grey shading), day_rows follows the evaluation windows (coverage)
     slot0 = int(ev["slot"][0]) + args.start
     night = ~in_window((slot0 + np.arange(x.size)) % STEPS_PER_DAY, args.day_start, args.day_end)
     day_rows = in_window(ev["slot"], args.day_start, args.day_end)
@@ -289,6 +314,7 @@ def figure_busiest(ev, up, args):
         ax.plot(x, U, color=C_UP, lw=1.2,
                 label=f"pred + margin ({1 - args.day_eps:.0%} {args.day_start:g}-{args.day_end:g} h, "
                       f"{1 - args.night_eps:.0%} otherwise)")
+        # coverage uses the whole evaluation set, not only the plotted steps
         ok = ev["truth"][:, c] <= up[:, c]
         rows.append({"rank": j + 1, "column": c, "mean_activity_au": ev["truth"][:, c].mean(),
                      f"coverage_{args.day_start:g}-{args.day_end:g}_h": ok[day_rows].mean(),
@@ -313,6 +339,7 @@ def figure_busiest(ev, up, args):
 
 
 def run(cal, ev, args):
+    """Whole analysis on loaded splits: calibrate, build the bounds, then write the tables and the two figures."""
     c = Calib(cal, ev, args)
     bounds, tables, keys = build_bounds(c, ev, args)
     save_report(report(c, ev, bounds, keys, args), keys, args)
@@ -321,6 +348,7 @@ def run(cal, ev, args):
 
 
 def main():
+    """Read the options, load the calibration and evaluation splits, run the analysis."""
     args = parse_args()
     if not (0 < args.day_eps < 1 and 0 < args.night_eps < 1):
         raise SystemExit("--day_eps and --night_eps must be in (0, 1)")
