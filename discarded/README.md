@@ -14,7 +14,7 @@ The adopted method is described in [../results/RESULTS_ANALYSIS.md](../results/R
 | Net savings with a wake-up cost | net sleep after wake-up costs | identical to the hysteresis script with dwell 1 (450 rows compared) | [figure](results/costs/net_savings/net_savings_h10.png), [code](src/schedule_net_savings.py) |
 | Relative margin (proportional to the forecast) | help the busiest cells | same energy, unmet traffic and per-cell coverage as the additive margin (first energy configuration); only the 5 busiest cells improve | [coverage by decile](results/costs/relative_margin/energy_cell_coverage_h10.png), [cell diagnosis](results/costs/relative_margin/cell_diagnosis_h10.png), [code](src/relative_margin.py) |
 | Margin scaled by the error of each cell | fix the cells more than 5 points below target | under-covered cells improve from 88.8 to 92.1% coverage, but the margin grows by 13%, the quietest decile gets worse, and energy is unchanged | code deleted |
-| First sleep-cost model (threshold `theta`) | sleep rate and wake-ups from the bound | **superseded**, not failed: it assumed that neighbours absorb a sleeping cell's traffic for free, with an unmeasured threshold; replaced by the energy model | [costs.py](src/costs.py), [schedule_costs.py](src/schedule_costs.py), [schedule_hysteresis.py](src/schedule_hysteresis.py) |
+| First sleep-cost model (threshold `theta`) | sleep rate and wake-ups from the bound | **superseded**, not failed: it assumed that neighbours absorb a sleeping cell's traffic for free, with an unmeasured threshold; replaced by the energy model. Code kept because other discarded methods import it | [costs.py](src/costs.py), [schedule_costs.py](src/schedule_costs.py), [schedule_hysteresis.py](src/schedule_hysteresis.py) |
 
 ## Rerun
 
