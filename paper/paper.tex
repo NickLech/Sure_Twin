@@ -97,9 +97,7 @@ how many units of each cell stay active. Our contributions are:
   conformal margin separately for each decile of the predicted level, whose
   coverage is declared in advance for each predicted-level bin;
   \item a time-of-day coverage schedule, calibrated separately for business
-  hours and the other hours, that spends coverage where QoS matters: it keeps
-  the unmet traffic of a high constant target in business hours and roughly
-  halves its over-provisioning in the other hours.
+  hours and the other hours, that spends coverage where QoS matters: maintaining low unmet traffic during business hours while applying less stringent boundaries during off-peak hours.
 \end{enumerate}
 An energy study shows that the bound does not use less energy than the
 plain forecast at the same unmet traffic: its value is a verified coverage
@@ -137,12 +135,8 @@ on-site measurements. Section~\ref{sec:model} uses both.
 Italia Big Data Challenge \cite{barlacchi2015milan} records city-scale
 cellular activity on a regular grid. STID \cite{shao2022stid} is a
 lightweight spatio-temporal forecaster built on spatial and temporal
-identity embeddings and a multilayer perceptron; we train it with the
-BasicTS framework \cite{shao2025exploring}. Split conformal prediction turns any point predictor into a
-prediction interval with finite-sample marginal coverage, under
-exchangeability; calibrating it separately within groups of the data gives
-coverage within each group. We use it
-because it needs no retraining of the forecaster.
+identity embeddings and a multilayer perceptron; it is part of
+BasicTS\cite{shao2025exploring} framework.
 
 % =====================================================================
 \section{System Model and Problem Statement}\label{sec:model}
@@ -155,8 +149,7 @@ activity; it is expressed in arbitrary units (a.u.) and is neither bytes nor
 power. The mean activity is about 155\,a.u.\ per cell and step.
 % source: figures/conformal/conformal_eval_days_h10.csv (evaluation/all, mean_activity_au)
 The series is split chronologically into 60\,\% training, 20\,\% validation
-(val) and 20\,\% test; the test split contains 709 windows, about 4.9 days
-from Tuesday to Saturday.
+(val) and 20\,\% test; the test split contains 709 windows.
 
 \subsection{Cell, capacity and power model}
 The digital twin is a simulation of the grid built on the following cell,
@@ -165,7 +158,8 @@ the decision rule. Each cell is modelled as one macro site, following the 3-sect
 corresponds to carrier shutdown \cite{lopez2022survey} and to the layer and
 band deactivation of \cite{golard2024power}. A level $k\in\{1,\dots,K\}$ is
 the number of active units; the cell is never completely off, so that
-coverage is preserved. The capacity of level $k$ is $C_{k,c}=C_c\,k/K$,
+coverage is preserved. 
+\\The capacity of level $k$ is $C_{k,c}=C_c\,k/K$,
 where $C_c$ is the maximum activity of cell $c$ on the val split: it is
 proportional to the active units, as the capacity of \cite{golard2024power}
 is proportional to the active layers. The supply power follows the linear form of
@@ -264,13 +258,13 @@ schedule and was fixed before the energy evaluation.
 
 \subsection{Oracle}
 As a reference, an oracle that knows the true traffic chooses, for each
-cell, the level sequence that minimises energy $+\,\lambda\cdot$unmet
-traffic, by dynamic programming with the wake-up cost included. The weight
+cell, the level sequence that minimises the equation $\lambda\,\Unmet+(1-\lambda)\,Energy$,
+with $0<\lambda<1$, by dynamic programming. Here the energy includes the 
+wake-up cost, and both terms are percentages. The weight
 $\lambda$ sets how much unmet traffic costs relative to energy: a small
 $\lambda$ saves energy and leaves traffic unserved, a large one serves
 almost all traffic. Sweeping $\lambda$ gives the oracle's energy versus
-unmet-traffic frontier; no causal policy on the same levels can lie below
-it.
+unmet-traffic frontier.
 % =====================================================================
 \section{Experimental Setup}\label{sec:setup}
 % =====================================================================
@@ -306,8 +300,7 @@ The same comparison on the test split gives the same choice.
 % file: results/final_metrics/selection_val/selection_val.png
 % (src/analysis/schedule_select_val.py); data in selection_val.csv (same folder)
 \includegraphics[width=\textwidth]{selection_val.png}
-\caption{Selection of horizon and window on val folds only, without the
-test split (scheduled bound, all hours; bar: mean over folds; whisker: fold
+\caption{Selection of horizon and window (scheduled bound, all hours; bar: mean over folds; whisker: fold
 range; black edge: the selected 10\,min and 9--18\,h). Centre: unmet
 traffic; right: over-provisioning; left: their equal-weight average, for
 reference only.}
@@ -383,19 +376,19 @@ Target & Method & Coverage & \multicolumn{2}{c}{Margin} & Coverage by level\\
 \midrule
 any & Point forecast & 0.518 & 0.0 & 0 & 0.508--0.525 \\
 \midrule
-\multirow{4}{*}{90\,\%} & Gaussian ensemble & 0.566 & 1.6 & 1 & 0.553--0.590 \\
+\multirow{5}{*}{90\,\%} & Gaussian ensemble & 0.566 & 1.6 & 1 & 0.553--0.590 \\
  & Conformal, global & 0.917 & 23.5 & 15 & 0.666--0.999 \\
  & Conformal / spread & 0.915 & 32.6 & 21 & 0.900--0.926 \\
  & Conformal, by level / spread & 0.915 & 34.7 & 22 & 0.897--0.920 \\
  & \textbf{Conformal, by level} & 0.918 & 27.4 & 18 & \textbf{0.905--0.924} \\
 \midrule
-\multirow{4}{*}{95\,\%} & Gaussian ensemble & 0.578 & 2.0 & 1 & 0.563--0.606 \\
+\multirow{5}{*}{95\,\%} & Gaussian ensemble & 0.578 & 2.0 & 1 & 0.563--0.606 \\
  & Conformal, global & 0.961 & 49.1 & 32 & 0.782--1.000 \\
  & Conformal / spread & 0.961 & 52.0 & 33 & 0.952--0.967 \\
  & Conformal, by level / spread & 0.960 & 54.0 & 35 & 0.954--0.962 \\
  & \textbf{Conformal, by level} & 0.963 & 41.6 & 27 & \textbf{0.956--0.965} \\
 \midrule
-\multirow{4}{*}{99\,\%} & Gaussian ensemble & 0.601 & 2.9 & 2 & 0.582--0.631 \\
+\multirow{5}{*}{99\,\%} & Gaussian ensemble & 0.601 & 2.9 & 2 & 0.582--0.631 \\
  & Conformal, global & 0.993 & 144.0 & 93 & 0.947--1.000 \\
  & Conformal / spread & 0.993 & 116.6 & 75 & 0.992--0.994 \\
  & Conformal, by level / spread & 0.993 & 114.9 & 74 & 0.992--0.994 \\
@@ -406,45 +399,30 @@ any & Point forecast & 0.518 & 0.0 & 0 & 0.508--0.525 \\
 %results/figures/conformal/conformal\_eval\_h10.csv (18 rows = 3 targets $\times$ 6 methods). Rows used: target 0.9, 0.95, 0.99 of point (no margin), gaussian ensemble (uncalibrated), conformal global, conformal / spread, conformal by level; the method ``conformal by level / spread'' is left out. Columns: coverage and margin\_au (one value per target); level\_decile\_cov\_min/max from the 0.9 rows only. The 4h\_block and day columns are quoted in the text, not in the table.
 \end{table}
 
-Table~\ref{tab:conformal} compares the bounds. All conformal variants reach
-the target on average, which shows that calibration transfers from val to
-test; coverage is on target or slightly above, the safe direction, because
-the val split is about 10\,\% harder than the test split (normalised MAE
-0.30 against 0.27).
-% source: figures/conformal/conformal_eval_days_h10.csv (calibration/all and
-% evaluation/all, MAE_norm_all_horizons)
+Table~\ref{tab:conformal} compares the bounds. The point forecast covers the
+true traffic in only 52\,\% of the cases, and the Gaussian ensemble stays
+between 57 and 60\,\% whatever the target. All four conformal variants
+instead reach the target on average, with almost the same coverage. What separates them is how evenly the coverage is spread over the
+traffic levels and how much margin it costs.
 
-The average hides large differences. The global margin covers almost all
-cases at low levels and only 67\,\% in the highest decile, i.e.\ on the
-busiest cells, which matter most for QoS. The margin by level keeps the
-coverage between 0.905 and 0.924 in every decile, between 0.906 and 0.941 in
-every 4-hour block of the day and between 0.912 and 0.926 on every test day,
-Saturday included.
-% source: figures/conformal/conformal_eval_h10.csv (4h_block_cov_*, day_cov_*);
-% per decile: figures/conformal/conformal_eval_deciles_h10.csv
-It is also cheaper at high targets: 41.6 against 49.1\,a.u.\ at 95\,\% and
-85.6 against 144.0\,a.u.\ at 99\,\%, because it does not spend margin on
-quiet cells. Normalising by the spread costs more margin without improving
-coverage.
-
-The price of safety grows quickly with the target: the margin by level is
-18, 27 and 55\,\% of the mean activity at 90, 95 and 99\,\%, a consequence of
-the heavy tail of the errors. At a 30-minute horizon the margin is about
-12\,\% larger.
-% source: figures/conformal/conformal_eval_h10.csv vs conformal_eval_h30.csv
-% (margin_au, conformal by level; run conformal_eval.py --horizon 3)
+The global margin is the least even. At a 90\,\% target its coverage ranges
+from 67\,\% in the worst decile to almost 100\,\% in the best, and even at
+99\,\% the worst decile stays below the target. The margin by level removes
+this imbalance: it exceeds the target in every decile at all three targets,
+with a spread of at most two percentage points between deciles. At 90\,\%
+this takes a slightly larger margin than the global one (27.4 against
+23.5\,a.u.), but at higher targets it is also cheaper: 41.6 against
+49.1\,a.u.\ at 95\,\% and 85.6 against 144.0\,a.u.\ at 99\,\%.
+Normalising by the ensemble spread, globally or by level, gives a similarly
+even coverage but needs a larger margin than the margin by
+level. We therefore adopt the margin by level. Its cost grows quickly with
+the target: 18, 27 and 55\,\% of the mean activity at 90, 95 and 99\,\%.
 
 \subsection{Time-of-day schedule}
-% source: figures/schedule/schedule_summary.csv (coverage per period, mean
-% margin -31 % vs fixed 90 %: margin_au, all hours), schedule_summary_hourly.csv,
-% schedule_summary_days.csv; the energy CSV (coverage_window/outside_%) agrees
-With the schedule, coverage is 0.919 inside the window and 0.771 outside,
-on target in each period. It stays on target in every clock hour of the
-window (0.908--0.928) and on every test day: between 0.911 and 0.931 inside
-the window and between 0.764 and 0.779 outside it. A single whole-day margin
-table per target, switched by hour, gives almost the same coverage on our
-data (0.912 and 0.778); we keep the per-period calibration because it makes
-the guarantee hold by construction in each period.
+% source: Table II, row eps = 0.10 (energy_policies.csv, coverage_window/outside_%)
+With the schedule, the bound covers 91.9\,\% of the cases inside the window
+and 77.1\,\% outside it (Table~\ref{tab:operating-all}, $\varepsilon=0.10$),
+so each period reaches its own target of 90 and 75\,\%.
 
 \begin{figure*}[t]
 \centering
@@ -452,27 +430,27 @@ the guarantee hold by construction in each period.
 % (src/analysis/schedule_final_metrics.py); values in
 % schedule_final_metrics_h10_w9-18.csv (same folder)
 \includegraphics[width=\textwidth]{schedule_final_metrics_h10_w9-18.png}
-\caption{Bounds at 10\,min with window 9--18\,h, in \% of the true activity
-of each time band (test split). Centre: unmet traffic; right:
-over-provisioning. Inside 9--18\,h the scheduled bound leaves the unmet
-traffic of the constant 90\,\% margin; outside it has the over-provisioning
-of the constant 75\,\% margin. The left panel averages the two costs with
-equal weights and is shown for reference only: we report the two costs
-separately.}
+\caption{Unmet traffic and over-provisioning at 10\,min,
+\% of the true activity of each period, for the point forecast, the
+scheduled bound and constant margins.}
 \label{fig:schedule}
 \end{figure*}
 
 % source: final_metrics/horizons_windows/schedule_final_metrics_h10_w9-18.csv
-% (unmet_% and overprov_% per approach and period)
+% (unmet_% and overprov_% per approach and period; values as printed on the bars)
 Fig.~\ref{fig:schedule} shows the effect on the two costs. Inside the window
-the scheduled bound leaves the same unmet traffic as a constant 90\,\%
-margin (1.06 against 1.09\,\%); outside it, it has the same
-over-provisioning as a constant 75\,\% margin (9.08 against 9.21\,\%). With
-respect to a 90\,\% margin all day, it halves over-provisioning in the other
-hours (9.08 against 18.68\,\%) and reduces the mean margin by 31\,\%. The plain
-forecast has the least over-provisioning (3.75\,\% over the day) but leaves
-5.00\,\% of the traffic unserved over the day and 4.85\,\% inside the
-window: 2.7 and 4.6 times more than the scheduled bound.
+the scheduled bound behaves like a constant 90\,\% margin: both leave
+1.1\,\% of the traffic unserved, against 2.4\,\% for a constant 75\,\%
+margin and 4.9\,\% for the plain forecast. In the other hours it behaves
+like the constant 75\,\% margin, and its over-provisioning is half that of
+the 90\,\% margin (9.1 against 18.7\,\%). The price is more unmet traffic in
+those hours (2.6 against 1.2\,\%), where QoS matters less.
+
+Over the whole day, the schedule lowers over-provisioning from 17.5 to
+12.8\,\% with respect to a constant 90\,\% margin, while unmet traffic rises
+from 1.1 to 1.8\,\%. The plain forecast over-provisions least (3.8\,\%) but
+leaves 5.0\,\% of the traffic unserved, almost three times as much as the
+scheduled bound.
 
 \subsection{Energy}\label{sec:energy}
 % source: costs/energy/energy_adopted.csv (energy_%, unmet_%,
@@ -486,8 +464,7 @@ window: 2.7 and 4.6 times more than the scheduled bound.
 \caption{Energy against unmet traffic at 10\,min, with levels 1--12 (the
 cell is never switched off completely). The forecast (orange diamond) lies
 almost on the frontier of the proposal swept over $\varepsilon$ (red); the red
-diamond is the adopted $\varepsilon=0.10$, the star the always-on cell.
-The gap to the oracle (black) is due to forecast error.}
+diamond is the adopted $\varepsilon=0.10$, the star the always-on cell.}
 \label{fig:frontier}
 \end{figure}
 
@@ -550,9 +527,7 @@ traffic by 60\,\%.
 The forecast itself lies almost on this frontier: at the same energy the
 bound leaves slightly more traffic unserved, so it does not save energy. What
 it adds is control and a guarantee. The operator chooses the operating point
-through $\varepsilon$, and the declared coverage holds across activity levels
-(90--93\,\% per decile in the window, against about 50\,\% for the forecast,
-which has no parameter to change it). The remaining gap to the oracle is due
+through $\varepsilon$, and the declared coverage holds across activity levels. The remaining gap to the oracle is due
 to forecast error, which no margin can remove.
 
 Table~\ref{tab:sensitivity} changes one assumption of the energy model at a
@@ -564,13 +539,16 @@ number of units per site (6 or 24 instead of 12), the EARTH power values
 \cite{lopez2022survey}). In every variant the bound costs 1.5 to 2.8 extra
 energy points and leaves 58--62\,\% less traffic unserved than the forecast, so the conclusion does
 not depend on these choices.
+The wake-up and power variants change only the energy, not the decisions,
+so their unmet traffic is that of the base case.
 
 % generated by src/analysis/energy_table.py from energy_sensitivity.csv; do not edit by hand
 \begin{table}[t]
-\caption{Sensitivity of the energy study (10\,min, test split). Energy in \% of the always-on cell, with
-the extra points of the proposal ($\varepsilon=0.10$) in brackets; unmet traffic in \% of the total
-activity. Iso-$E$: unmet traffic of the proposal swept over $\varepsilon$ to the energy of the forecast.
-The wake-up and power variants change only the energy, not the decisions.}
+\caption{Energy and unmet traffic when one assumption of the energy model
+changes at a time, for the forecast and the proposal ($\varepsilon=0.10$).
+Energy in \% of the always-on cell, unmet traffic in \% of the total
+activity. Iso-$E$: unmet traffic of the proposal at the same energy as the
+forecast.}
 \label{tab:sensitivity}
 \centering
 \footnotesize
@@ -581,19 +559,19 @@ The wake-up and power variants change only the energy, not the decisions.}
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Variant & Forecast & Proposal & Forecast & Proposal & Iso-$E$\\
 \midrule
-\textbf{Base} & 77.5 & 79.7 (+2.1) & 2.27 & 0.91 & 2.38 \\
+\textbf{Base} & 77.5 & 79.7 & 2.27 & 0.91 & 2.38 \\
 \midrule
-Capacity headroom $\times$1.2 & 74.4 & 76.3 (+1.8) & 2.02 & 0.81 & 2.12 \\
-Capacity headroom $\times$1.5 & 71.0 & 72.5 (+1.5) & 1.74 & 0.70 & 1.83 \\
+Capacity headroom $\times$1.2 & 74.4 & 76.3 & 2.02 & 0.81 & 2.12 \\
+Capacity headroom $\times$1.5 & 71.0 & 72.5 & 1.74 & 0.70 & 1.83 \\
 \midrule
-No wake-up cost & 77.4 & 79.5 (+2.1) & 2.27 & 0.91 & 2.37 \\
-Wake-up cost 10\,min & 78.6 & 80.9 (+2.3) & 2.27 & 0.91 & 2.42 \\
+No wake-up cost & 77.4 & 79.5 & 2.27 & 0.91 & 2.37 \\
+Wake-up cost 10\,min & 78.6 & 80.9 & 2.27 & 0.91 & 2.42 \\
 \midrule
-6 units & 79.3 & 81.2 (+2.0) & 1.40 & 0.59 & 1.48 \\
-24 units & 76.5 & 78.8 (+2.3) & 3.17 & 1.22 & 3.32 \\
+6 units & 79.3 & 81.2 & 1.40 & 0.59 & 1.48 \\
+24 units & 76.5 & 78.8 & 3.17 & 1.22 & 3.32 \\
 \midrule
-EARTH (130 / 75\,W) & 78.8 & 80.7 (+1.9) & 2.27 & 0.91 & 2.40 \\
-Deeper sleep (80 / 24\,W) & 68.8 & 71.6 (+2.8) & 2.27 & 0.91 & 2.40 \\
+EARTH (130 / 75\,W) & 78.8 & 80.7 & 2.27 & 0.91 & 2.40 \\
+Deeper sleep (80 / 24\,W) & 68.8 & 71.6 & 2.27 & 0.91 & 2.40 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -610,10 +588,12 @@ Deeper sleep (80 / 24\,W) & 68.8 & 71.6 (+2.8) & 2.27 & 0.91 & 2.40 \\
 \textit{Marginal, not per-cell guarantee.} The bound is applied to every
 cell, but its coverage is guaranteed on average over the cells of each level
 bin, not for each cell. The busiest cells fall short of the target: the five
-busiest don't reach the target in business hours, because
-the highest decile also contains moderately busy cells. Finer bins or
-per-cell calibration would address this, at the cost of fewer calibration
-points.
+busiest do not reach it in business hours, because the highest decile also
+contains moderately busy cells. In an additional test, not reported here, we
+split the highest decile into smaller bins: the coverage of the busiest cells
+improved, but the total unmet traffic barely changed, so we kept ten deciles.
+Whether finer or per-cell calibration is worth its cost remains to be
+quantified.
 
 \textit{Short test period.} The test covers about five days without holidays
 or special events, so the effective sample size is smaller than the number
@@ -631,17 +611,17 @@ and the cell is never switched off completely.
 SURE Twin turns a lightweight traffic forecaster into a calibrated upper
 bound for base-station sleep control. A conformal margin calibrated per
 predicted level and per period of the day gives a coverage that is declared
-in advance and verified on unseen data, on average over the cells of each
-level and uniformly across activity levels, hours and days.
+in advance and holds on unseen data across activity levels, on average over
+the cells of each level.
+The bound does not save energy with respect to the plain forecast at the same
+unmet traffic: what it adds is a coverage guarantee and a single parameter,
+$\varepsilon$, that sets the operating point. The results
+hold across the assumptions of the energy model.
 
-A single parameter $\varepsilon$ sets
-the operating point, and about two extra energy points cut the unmet traffic
-by 60\,\%, a result that holds across the assumptions of the energy model.
-The main open point is the guarantee on the busiest cells, which calls for
-finer or per-cell calibration. Future work also
-includes risk control on the unmet traffic itself instead of coverage, a
-longer test period, and the extension of the digital twin to complete on/off
-switching.
+It remains to be
+quantified whether finer or per-cell calibration is worth its cost. Future
+work also includes a longer test period and the extension of the digital twin
+to complete on/off switching.
 
 
 % ---------------------------------------------------------------------
