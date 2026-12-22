@@ -4,8 +4,10 @@ It uses only the project functions: load_cal_ev, conf_q, level_bound (conformal_
 build_bounds, stats (schedule_conformal.py). Prints only, writes no file.
 
 Needs (cluster): checkpoints/STID_MILAN, checkpoints_eval/MILAN_val, datasets/MILAN, datasets/MILAN_val.
-Run from anywhere:  python demo.py
+Run from anywhere:  python demo.py            (add --checks to also print the loading checks of load_split)
 """
+import contextlib
+import io
 import os
 import sys
 from pathlib import Path
@@ -19,11 +21,15 @@ from schedule_conformal import K_SCHED, Calib, build_bounds, parse_args, stats  
 
 os.chdir(REPO)                                              # checkpoint and dataset paths are relative to the repo
 # adopted settings of the project (90% in 9-18 h, 75% outside, horizon 10 min); calibration = val split
+show_checks = "--checks" in sys.argv
 args = parse_args(["--horizon", "1", "--cal_data", "datasets/MILAN_val",
-                   "--cal_ckpts", "checkpoints_eval/MILAN_val/seed*/*"] + sys.argv[1:])
+                   "--cal_ckpts", "checkpoints_eval/MILAN_val/seed*/*"] + [a for a in sys.argv[1:] if a != "--checks"])
 
 # forecasts = mean of the 10 STID seeds; val = calibration, test = evaluation
-val, test = load_cal_ev(args)
+# (load_split prints its loading checks: hidden unless --checks; errors are still raised)
+print("loading the STID forecasts...")
+with contextlib.redirect_stdout(sys.stdout if show_checks else io.StringIO()):
+    val, test = load_cal_ev(args)
 print(f"\nreal Milan traffic: {test['pred'].shape[1]} cells | STID ensemble ({test['members']} seeds), horizon 10 min | "
       f"{val['pred'].shape[0]} val and {test['pred'].shape[0]} test windows\n")
 
