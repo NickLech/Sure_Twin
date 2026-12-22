@@ -62,10 +62,3 @@ day = c.day_e[:, 0]                                         # windows inside 9-1
 cov_day, cov_out = stats(up, test, day)["cover"], stats(up, test, ~day)["cover"]
 print(f"\n   coverage on test: 9-18 h {cov_day:.3f} (target {1 - args.day_eps:.2f}), "
       f"other hours {cov_out:.3f} (target {1 - args.night_eps:.2f})")
-
-# 4) one forecast step by step: group of its level -> margin of its time band -> bound
-t = int(np.flatnonzero(test["slot"] == 66)[0])              # 11:00 of the first forecast day, Tuesday (slot 66 = 11 h x 6)
-cell = int(np.argmax(test["truth"].mean(0)))                # busiest cell
-p, g, y = test["pred"][t, cell], c.lb_e[t, cell], test["truth"][t, cell]
-print(f"\n4) busiest cell ({cell}) at 11:00: forecast {p:.0f} -> group {g} -> margin {q_day[g]:.0f} -> bound {up[t, cell]:.0f}"
-      f" | true traffic {y:.0f} -> {'covered' if y <= up[t, cell] else 'NOT covered (one of the 10% allowed)'}")

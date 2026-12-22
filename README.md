@@ -96,8 +96,9 @@ Figures: `src/plotting/*.py` (same `"${CAL[@]}"` arguments), output in `results/
 python demo.py
 ```
 
-Needs the trained checkpoints (`checkpoints/`, `checkpoints_eval/`) and `datasets/MILAN_val`, so it runs where training ran. It prints and without writing files:
+Needs the trained checkpoints (`checkpoints/`, `checkpoints_eval/`) and `datasets/MILAN_val`, so it runs where training ran. It prints, without writing files:
 1. the coverage of the forecast alone;
 2. one global margin against the margin per predicted-level group;
-3. the two margin tables of the adopted bound and their coverage on test (0.919 in 9-18 h, 0.771 in the other hours);
-4. one forecast turned into a bound, step by step.
+3. the two margin tables of the adopted bound and their coverage on test (0.919 in 9-18 h, 0.771 in the other hours).
+
+`python demo.py --checks` also prints the loading checks (runs, windows, MAE against BasicTS).
