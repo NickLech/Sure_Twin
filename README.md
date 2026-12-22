@@ -41,6 +41,7 @@ The two cost metrics (unmet and over-provisioning) are always reported separatel
 ## Repository
 
 ```
+demo.py          live demo of the adopted bound on the STID forecasts (prints only)
 src/data/        convert_milan_to_basicts.py, make_split_view.py
 src/training/    train_STID.py, eval_split.py
 src/analysis/    analyse_result.py         accuracy and baselines
@@ -88,3 +89,15 @@ python src/analysis/energy_eval.py --horizon 1 --sensitivity "${CAL[@]}"
 - Every script writes, next to each figure, a CSV with the numbers quoted in [RESULTS_ANALYSIS.md](results/RESULTS_ANALYSIS.md) (same name, or same prefix plus `_hourly`, `_days`, ...).
 
 Figures: `src/plotting/*.py` (same `"${CAL[@]}"` arguments), output in `results/figures/`. `busiest_levels.py` and `decile_representation.py` also write a CSV and back numbers in section 4.
+
+### Demo
+
+```bash
+python demo.py
+```
+
+Needs the trained checkpoints (`checkpoints/`, `checkpoints_eval/`) and `datasets/MILAN_val`, so it runs where training ran. It prints and without writing files:
+1. the coverage of the forecast alone;
+2. one global margin against the margin per predicted-level group;
+3. the two margin tables of the adopted bound and their coverage on test (0.919 in 9-18 h, 0.771 in the other hours);
+4. one forecast turned into a bound, step by step.
