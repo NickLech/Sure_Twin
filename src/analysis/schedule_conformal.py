@@ -61,10 +61,12 @@ def in_window(slot, start_h, end_h):
 
 class Calib:
     """Level deciles and calibration residuals; builds margin tables per eps, optionally per period.
-    Suffix _c = calibration split, _e = evaluation split; pred and truth have shape (windows, cells)."""
+    Suffix _c = calibration split, _e = evaluation split; pred and truth have shape (windows, cells).
+    Same grouping as conformal_eval.level_bound, plus a mask of the 9-18 h window to calibrate each time band apart."""
 
     def __init__(self, cal, ev, args):
         # decile edges come from the calibration forecasts only, then both splits are binned with them
+        # (lb = group 0..9 of every forecast)
         self.edges = np.quantile(cal["pred"], np.linspace(0, 1, N_BINS + 1)[1:-1])
         self.lb_c = np.searchsorted(self.edges, cal["pred"], side="right")
         self.lb_e = np.searchsorted(self.edges, ev["pred"], side="right")
@@ -75,7 +77,8 @@ class Calib:
         self.day_e = in_window(ev["slot"], args.day_start, args.day_end)[:, None]
 
     def table(self, eps, period=None):
-        """Margin per decile. period: None = all calibration windows, True = window hours only, False = other hours only."""
+        """Margin per decile. period: None = all calibration windows, True = window hours only, False = other hours only.
+        Out: array of 10 margins, one per group (e.g. table(0.10, True) = the 90% table of 9-18 h)."""
         qb = []
         for b in range(N_BINS):
             # residuals of this decile, restricted to one time band if requested
@@ -101,6 +104,8 @@ def build_bounds(c, ev, args):
     qa_day, qa_night = c.table(args.day_eps), c.table(args.night_eps)
     k_hi, k_lo = f"fixed {1 - args.day_eps:.0%} (always)", f"fixed {1 - args.night_eps:.0%} (always)"
     # q[c.lb_e] looks up the margin of each forecast's decile; np.where picks the table of its time band
+    # (d True = 9-18 h -> 90% table, False -> 75% table). K_SCHED is the adopted bound, passed to the digital twin;
+    # the other three are comparisons.
     bounds = {
         k_hi: pred + qa_day[c.lb_e],
         k_lo: pred + qa_night[c.lb_e],

@@ -67,20 +67,33 @@ def parse_args():
 
 
 def conf_q(scores, eps):
-    """Finite-sample conformal quantile: the ceil((n+1)(1-eps))-th smallest score."""
+    """Finite-sample conformal quantile: the ceil((n+1)(1-eps))-th smallest score.
+    In:  scores = calibration errors (truth - pred), eps = allowed violation rate (0.10 -> 90% coverage).
+    Out: one number, the margin: the error exceeded in at most eps of the cases."""
     scores = np.asarray(scores).ravel()
     n = scores.size
+    # position of the margin in the sorted errors: (n+1)(1-eps) instead of n(1-eps); the +1 (finite-sample correction)
+    # makes the coverage at least 1 - eps. With few errors it can exceed n, so it is capped at the largest error.
     idx = min(n - 1, math.ceil((n + 1) * (1 - eps)) - 1)
+    # np.partition puts the idx-th smallest value at position idx without sorting the whole array (faster)
     return np.partition(scores, idx)[idx]
 
 
 def level_bound(cal, ev, eps):
-    """Conformal-by-level bound on ev: prediction + margin of its predicted-level decile, calibrated on cal at 1 - eps."""
+    """Conformal-by-level bound on ev: prediction + margin of its predicted-level decile, calibrated on cal at 1 - eps.
+    In:  cal = validation split (calibration), ev = test split, eps.
+    Out: the upper bound on the test, array [windows, cells]."""
+    # 9 edges that split the validation forecasts into 10 groups of equal size (deciles of the PREDICTED level,
+    # known at decision time)
     edges = np.quantile(cal["pred"], np.linspace(0, 1, N_BINS + 1)[1:-1])
+    # group (0..9) of every forecast; test forecasts use the edges of the validation
     lb_c = np.searchsorted(edges, cal["pred"], side="right")
     lb_e = np.searchsorted(edges, ev["pred"], side="right")
+    # validation errors: positive = the model predicted too little
     res_c = cal["truth"] - cal["pred"]
+    # one margin per group: conformal quantile of the errors of that group only
     qb = np.array([conf_q(res_c[lb_c == b], eps) for b in range(N_BINS)])
+    # every test forecast gets the margin of its own group
     return ev["pred"] + qb[lb_e]
 
 
