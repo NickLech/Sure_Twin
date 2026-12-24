@@ -1,0 +1,2 @@
+# Shell scripts keep Unix line endings on every OS (a Windows checkout run from WSL would fail with CRLF)
+*.sh text eol=lf
